@@ -75,3 +75,37 @@ def test_agent_hears_of_csc_modules_only_when_the_job_binds_them(client, monkeyp
     monkeypatch.setenv("OMICSBASE_CSC_MODULES", "1")
     assert "module load bio-apps/v202603" in prompt(REPORT, "/projects", "openhands")
     assert "/dataset/project_2020345" in prompt(REPORT, "/projects", "openhands")
+
+
+def _site(tmp_path):
+    site = tmp_path / REPORT / "_site"
+    (site / "site_libs" / "quarto").mkdir(parents=True)
+    (site / "index.html").write_text("<html>")
+    (site / "search.json").write_text("[]")
+    (site / "site_libs" / "quarto" / "quarto.js").write_text("1")
+    (site / "table.csv").write_text("a,b\n1,2\n")
+    (site / "linked.html").symlink_to("/etc/hostname")
+    return site
+
+
+def test_publish_lists_the_rendered_site_with_data_files_marked(client, tmp_path):
+    assert client.get(f"/api/omicsbase/report/{REPORT}/publish-files", headers=KEY).status_code == 404
+    _site(tmp_path)
+    res = client.get(f"/api/omicsbase/report/{REPORT}/publish-files", headers=KEY)
+    assert res.status_code == 200
+    kinds = {f["path"]: f["kind"] for f in res.json()["files"]}
+    assert kinds == {"index.html": "web", "search.json": "web", "site_libs/quarto/quarto.js": "web",
+                     "table.csv": "data"}
+
+
+def test_publish_archive_leaves_out_the_files_the_author_unticked(client, tmp_path):
+    import io
+    import zipfile
+
+    _site(tmp_path)
+    url = f"/api/omicsbase/report/{REPORT}/archive"
+    assert client.post(url, json={"exclude": []}).status_code == 401
+    res = client.post(url, json={"exclude": ["table.csv"]}, headers=KEY)
+    assert res.status_code == 200
+    names = sorted(zipfile.ZipFile(io.BytesIO(res.content)).namelist())
+    assert names == ["index.html", "search.json", "site_libs/quarto/quarto.js"]

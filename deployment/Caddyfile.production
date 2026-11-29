@@ -14,6 +14,36 @@
         file_server
     }
 
+    # Published reports (Reports > Publish), from /srv/omicsbase/published/live. OmicsBase
+    # decides on every request who may see a file. The pages run their authors' scripts on
+    # this host, so every response is sandboxed: the scripts get an origin of their own and
+    # cannot act as the signed-in visitor. /r/ must never be served without that header.
+    # Sandboxed pages fetch their own modules and fonts from origin null, hence the
+    # Access-Control-Allow-Origin; browsers send no cookies on such requests.
+    handle /r/* {
+        header {
+            Content-Security-Policy "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"
+            Access-Control-Allow-Origin "*"
+            X-Content-Type-Options "nosniff"
+            Referrer-Policy "no-referrer"
+            Cache-Control "no-cache"
+        }
+        # In this order: the check sees the address as the visitor asked for it.
+        route {
+            forward_auth 127.0.0.1:3080 {
+                uri /api/reports/check
+            }
+            uri strip_prefix /r
+            root * /srv/omicsbase/published/live
+            file_server
+        }
+    }
+    # A file the author left out when publishing (a data file, say).
+    handle_errors 404 {
+        @published path /r/*
+        respond @published "This file was not published with the report." 404
+    }
+
     handle /omics-engine/* {
         @engine_status {
             method GET

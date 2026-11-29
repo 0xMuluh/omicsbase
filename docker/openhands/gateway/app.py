@@ -17,6 +17,7 @@ from gateway.proxy import router as proxy_router
 from gateway.editor import router as editor_router
 from gateway.report import router as report_router
 from gateway.project import router as project_router
+from gateway.publish import router as publish_router
 
 app = FastAPI(title="OmicsBase OpenHands Gateway", version="1.0.0")
 
@@ -70,3 +71,4 @@ app.include_router(proxy_router)
 app.include_router(editor_router)
 app.include_router(report_router)
 app.include_router(project_router)
+app.include_router(publish_router)

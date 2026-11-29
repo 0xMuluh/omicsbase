@@ -1,0 +1,49 @@
+---
+title: "Publish a report"
+description: "Put a finished report online at a fixed address on omicsbase.utu.fi, for people you name or for anyone with the link."
+---
+
+**Publish** copies the rendered website of a report to OmicsBase. It gets a fixed address, such as `https://omicsbase.utu.fi/r/gut-microbiome-k3f9q2/`, and stays online without a running Reports session. You choose who can open it.
+
+## Publish {#publish}
+
+1. Open the report and choose the **Workspace** tab. The Reports session must be running.
+2. Render the report (the play button), so its website is up to date.
+3. Choose **Publish** (the share button beside the play button).
+4. Under **Who can see it**, choose one:
+   - **People I name**: type the email addresses they sign in to OmicsBase with, one per line. Tick **Everyone signed in to OmicsBase** to let in anyone with an OmicsBase account. You can always open your own reports.
+   - **Anyone with the link**: no sign-in needed. Search engines stay out unless you tick **Let search engines list it**.
+5. Check **What is published** (see [Data in a published report](#data)).
+6. Choose **Publish**, or **Publish publicly** for a report anyone may open.
+   The site is taken from your session and copied to OmicsBase. The address appears at the top of the dialog; choose **Copy** to copy it.
+
+A person you named who opens the address is asked to sign in to OmicsBase first. If their account is not on the list, they see who published the report and can ask you to add them.
+
+## Data in a published report {#data}
+
+Only the rendered website (the report's `_site` folder) is published, not the report's code or data. The website can still contain data:
+
+- A file a page links to, such as a table offered for download, is copied into the website when it is rendered. The dialog lists such files under the website files, unticked. Tick the ones to publish. A link to a file you did not tick says that the file was not published.
+- Tables and interactive plots in the pages contain their values.
+
+Publish only what you may share. For data about people, check your data permit before choosing **Anyone with the link**.
+
+## Update, change or remove {#update}
+
+- **Publish again** after rendering replaces the published copy. The address stays the same. Every page shows the date it was published at the bottom.
+- **Save who can see it** changes the access without publishing again. People you remove lose access at once.
+- **Unpublish** takes the report offline at once; the address then says the report is no longer published. Publishing it again later brings it back at the same address. OmicsBase deletes an unpublished copy after 30 days.
+
+## Keep the report's files {#keep}
+
+Roihu deletes files in a project's scratch folder that nobody opens for 180 days (90 days in projects with 5 TiB or more of scratch). Your report's code and data live there, so copy what you want to keep. The published website is kept by OmicsBase and is not affected.
+
+## Limits {#limits}
+
+A published website can be up to 5 GB. If OmicsBase's server is short of space, publishing stops with a message; tell the OmicsBase team.
+
+## Next steps
+
+- [Reports on Roihu](reports-roihu.qmd)
+- [Reports on your own computer](reports-own-computer.qmd)
+- [Share a note](share.qmd)
