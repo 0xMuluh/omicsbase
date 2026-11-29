@@ -17,7 +17,7 @@ ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; fails=$((fails + 1)); }
 in_image() { local img=$1; shift; docker run --rm --user 0 --entrypoint bash "$img" -c "$*"; }
 
-venv_sum='cd /opt/venv && find . \( -type f -o -type l \) -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum'
+venv_sum='cd /opt/venv && { find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; find . -type l -printf "%p -> %l\n" | LC_ALL=C sort; } | sha256sum'
 a=$(in_image "$engine" "$venv_sum") b=$(in_image "$image" "$venv_sum")
 [ -n "$a" ] && [ "$a" = "$b" ] && ok "/opt/venv files identical to the engine's" || bad "/opt/venv files differ from the engine's"
 if diff <(in_image "$engine" /opt/venv/bin/pip freeze) <(in_image "$image" /opt/venv/bin/pip freeze); then
@@ -44,13 +44,16 @@ docker run -d --name "$name" --entrypoint tini \
 code() { docker exec "$name" curl -s -o /dev/null -w '%{http_code}' "$@"; }
 for _ in $(seq 90); do
   [ "$(code http://127.0.0.1:18002/api/omicsbase/health)" = 200 ] \
-    && [ "$(code -H "X-Session-API-Key: $key" http://127.0.0.1:8000/api/settings)" = 200 ] && break
+    && [ "$(code -H "X-Session-API-Key: $key" http://127.0.0.1:8000/api/settings)" = 200 ] \
+    && [ "$(code -H "X-Session-API-Key: $key" http://127.0.0.1:8000/api/automation/v1)" = 200 ] && break
   sleep 2
 done
 [ "$(code http://127.0.0.1:18002/api/omicsbase/health)" = 200 ] && ok "gateway answers" || bad "gateway does not answer"
 [ "$(code -H "X-Session-API-Key: $key" http://127.0.0.1:8000/api/settings)" = 200 ] && ok "agent server answers with the key" || bad "agent server does not answer with the key"
 [ "$(code http://127.0.0.1:8000/api/settings)" = 401 ] && ok "agent server refuses requests without the key" || bad "agent server answers without the key"
-[ "$(code -H "X-Session-API-Key: $key" http://127.0.0.1:8000/api/automation/v1/automations)" = 200 ] && ok "automation answers" || bad "automation does not answer"
+# The automation list, as the Reports page asks for it.
+auto=$(code -H "X-Session-API-Key: $key" http://127.0.0.1:8000/api/automation/v1)
+[ "$auto" = 200 ] && ok "automation answers" || bad "automation does not answer (HTTP $auto)"
 procs=$(docker exec "$name" ps -eo args | grep -E 'openhands\.agent_server|openhands\.automation\.app|gateway\.app' | grep -v grep)
 echo "$procs"
 for p in 'openhands\.agent_server' 'openhands\.automation\.app' 'gateway\.app'; do grep -q "$p" <<<"$procs" || procs+=$'\n'"missing: $p"; done
