@@ -10,6 +10,9 @@ the compose environment.
 import sys
 
 GATEWAY_PORT = "18002"
+# Python of the venv holding the agent server, automation and the gateway's packages
+# (docker/openhands/Dockerfile); /opt/venv first on PATH is the analysis Python.
+AGENT_PYTHON = "/opt/agent-venv/bin/python"
 # What the gateway serves on the VM: OmicsBase's own API, conversation listing and the editor.
 VM_ROUTES = ("/api/conversations", "/api/omicsbase", "/api/vscode")
 
@@ -33,7 +36,7 @@ def add_gateway(script: str, port: str = GATEWAY_PORT, prefixes=VM_ROUTES) -> st
     script = script.replace(anchor, f"""# ── 2b. Start the OmicsBase gateway ─────────────────────────────────────────
 log "Starting OmicsBase gateway on port {port}..."
 export PYTHONPATH="/opt/agent-canvas:${{PYTHONPATH:-}}"
-python3 -m uvicorn gateway.app:app --host 127.0.0.1 --port {port} &
+{AGENT_PYTHON} -m uvicorn gateway.app:app --host 127.0.0.1 --port {port} &
 PIDS+=($!)
 
 """ + anchor)
@@ -52,11 +55,25 @@ PIDS+=($!)
     return "".join(out)
 
 
+def use_agent_venv(script: str) -> str:
+    """Start the automation server with the agent venv's Python.
+
+    Upstream runs whichever `uvicorn` comes first on PATH, which here is the analysis
+    venv's. The agent server needs no change: its wrapper script already uses
+    AGENT_PYTHON.
+    """
+    old = 'if command -v uvicorn >/dev/null 2>&1; then\n  uvicorn openhands.automation.app:app \\\n'
+    new = f'if [ -x {AGENT_PYTHON} ]; then\n  {AGENT_PYTHON} -m uvicorn openhands.automation.app:app \\\n'
+    if script.count(old) != 1:
+        sys.exit(f"entrypoint patch: expected one {old!r}")
+    return script.replace(old, new)
+
+
 def patch(script: str) -> str:
     # Project folders are shared with the engine, which runs as another user.
     script = _insert_after(script, "log() { printf '[agent-canvas] %s\\n' \"$*\"; }\n",
                            "# OmicsBase: files in shared project folders stay writable for the engine.\numask 000\n")
-    return add_gateway(script)
+    return add_gateway(use_agent_venv(script))
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ $OMICSBASE_GATEWAY_PORT. Conversation listing stays upstream's: the job has one 
 """
 import sys
 
-from patch_entrypoint import add_gateway
+from patch_entrypoint import add_gateway, use_agent_venv
 
 GATEWAY_ROUTES = ("/api/omicsbase", "/api/vscode")
 
@@ -47,6 +47,6 @@ def adapt(script: str) -> str:
 if __name__ == "__main__":
     src, dst = sys.argv[1], sys.argv[2]
     with open(src) as f:
-        adapted = add_gateway(adapt(f.read()), "${OMICSBASE_GATEWAY_PORT}", GATEWAY_ROUTES)
+        adapted = add_gateway(use_agent_venv(adapt(f.read())), "${OMICSBASE_GATEWAY_PORT}", GATEWAY_ROUTES)
     with open(dst, "w") as f:
         f.write(adapted)

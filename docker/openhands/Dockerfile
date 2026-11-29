@@ -11,20 +11,23 @@ RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
         tmux \
     && rm -rf /var/lib/apt/lists/*
 
-# 2. Install OpenHands Agent Server, Automation, Tools, and Gateway dependencies
-# The base image's Debian PyYAML has no pip record, so pip cannot replace it; install
-# the newer one the agent server needs alongside it first.
-RUN pip install --no-cache-dir --break-system-packages --ignore-installed "PyYAML>=6.0.2" \
-    && pip install --no-cache-dir --break-system-packages \
-    openhands-agent-server==1.62.0 \
-    openhands-tools==1.62.0 \
-    openhands-automation==1.32.1 \
-    fastapi uvicorn httpx pyjwt \
-    && printf '#!/usr/bin/env bash\nexec python3 -m openhands.agent_server "$@"\n' > /usr/local/bin/openhands-agent-server \
+# 2. Install OpenHands Agent Server, Automation, Tools, and Gateway dependencies into
+# their own venv. The engine's /opt/venv is the analysis Python (reticulate, the agent's
+# shells) and stays exactly as the engine image ships it, so Reports analyses match the
+# notes engine and an agent-server upgrade never moves analysis packages. The agent
+# server, automation and gateway start with /opt/agent-venv/bin/python
+# (patch_entrypoint.py); PATH keeps /opt/venv first for everything else.
+RUN /usr/bin/python3 -m venv /opt/agent-venv \
+    && /opt/agent-venv/bin/pip install --no-cache-dir \
+    openhands-agent-server==1.64.1 \
+    openhands-tools==1.64.1 \
+    openhands-automation==1.36.0 \
+    fastapi uvicorn httpx pyjwt PyYAML \
+    && printf '#!/usr/bin/env bash\nexec /opt/agent-venv/bin/python -m openhands.agent_server "$@"\n' > /usr/local/bin/openhands-agent-server \
     && chmod +x /usr/local/bin/openhands-agent-server
 
 # 3. Pull in Agent Canvas assets and static server scripts from upstream image
-COPY --from=ghcr.io/openhands/agent-canvas:1.41.0 /opt/agent-canvas /opt/agent-canvas
+COPY --from=ghcr.io/openhands/agent-canvas:1.46.0 /opt/agent-canvas /opt/agent-canvas
 
 # 4. Copy our customized frontend build, gateway, and entrypoint
 COPY frontend/ /opt/agent-canvas/frontend/

@@ -1,0 +1,103 @@
+# Build the Reports image for Roihu jobs and attached computers: the OmicsBase OpenHands
+# image (docker/openhands, frontend from the openhands submodule) on the engine image, then
+# the Roihu layer (deployment/roihu/Dockerfile) on top, and check it with
+# deployment/roihu/check_image.sh. On pull requests it pushes nothing. A tag
+# reports-<image tag> (reports-v1.46.0-roihu8) pushes ghcr.io/0xmuluh/omicsbase-reports:<image tag>;
+# a manual run pushes when asked. The .sif is still made on Roihu with pull_image.sbatch
+# and published with publish_sif.sh (docs/develop/production.qmd#roihu).
+name: Reports image
+
+on:
+  pull_request:
+    paths: ["docker/openhands/**", "deployment/roihu/**", "openhands", "scripts/build_openhands.py", ".github/workflows/reports-image.yml"]
+  push:
+    tags: ["reports-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag, such as v1.46.0-roihu8
+        required: true
+      engine:
+        description: Engine image to build on (empty = ENGINE_IMAGE below)
+        required: false
+      push:
+        description: Push the image when the checks pass
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: reports-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The engine release the Reports image is built on, so Reports analyses match the notes engine.
+  ENGINE_IMAGE: ghcr.io/0xmuluh/omicsbase-engine:2026.11.28
+  BASE_TAG: omicsbase-openhands:ci
+  REGISTRY_IMAGE: ghcr.io/0xmuluh/omicsbase-reports
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      # The engine image is about 14 GB unpacked; both builds share its layers.
+      - uses: jlumbroso/free-disk-space@v2.0.0
+        with:
+          preinstalled-runtimes: true
+      - name: Free space
+        run: df -h /
+      - name: Settings
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_ENGINE: ${{ inputs.engine }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            push) tag=${GITHUB_REF_NAME#reports-} ;;
+            workflow_dispatch) tag=$INPUT_TAG ;;
+            *) tag=pr-${{ github.event.pull_request.number }} ;;
+          esac
+          case "$tag" in v*-roihu* | pr-*) ;; *) echo "Unexpected image tag: $tag"; exit 1 ;; esac
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "ENGINE=${INPUT_ENGINE:-$ENGINE_IMAGE}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      # Only the OpenHands fork; the LibreChat submodule is not part of this image.
+      - name: OpenHands submodule
+        run: git submodule update --init --depth 1 openhands
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Pull the engine image
+        run: |
+          docker pull "$ENGINE"
+          df -h /
+      # Contract tests, typecheck and frontend build in the submodule, then docker/openhands.
+      - name: Build the OmicsBase OpenHands image
+        run: |
+          python3 scripts/build_openhands.py --tag "$BASE_TAG" --base-image "$ENGINE"
+          rm -rf openhands/node_modules
+          docker builder prune -f
+          df -h /
+      - name: Build the Roihu layer
+        run: |
+          docker build --progress=plain -f deployment/roihu/Dockerfile \
+            --build-arg BASE_IMAGE="$BASE_TAG" \
+            --label org.opencontainers.image.source=https://github.com/0xMuluh/omicsbase \
+            --label org.opencontainers.image.version="$TAG" \
+            -t "$REGISTRY_IMAGE:$TAG" .
+          docker builder prune -f
+          docker image inspect --format '{{.Size}}' "$REGISTRY_IMAGE:$TAG" | numfmt --to=si --suffix=B
+          df -h /
+      - name: Check the image
+        run: |
+          deployment/roihu/check_image.sh "$REGISTRY_IMAGE:$TAG" "$ENGINE"
+          df -h /
+      - name: Push
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push)
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$REGISTRY_IMAGE:$TAG"
+          echo "Pushed $REGISTRY_IMAGE:$TAG (built on $ENGINE)" >> "$GITHUB_STEP_SUMMARY"

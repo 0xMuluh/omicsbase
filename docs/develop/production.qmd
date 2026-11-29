@@ -203,29 +203,17 @@ The router and the relay run as systemd services on the VM. The router keeps its
 
 ### Roll out a new Reports image {#roihu-image}
 
-1. From the repository root, build the Reports image. This also builds the interface into `openhands/build/`, which the next step copies:
+1. Build, check and push the image in GitHub Actions (`.github/workflows/reports-image.yml`). Tag the commit of `main` with `reports-<tag>` and push the tag:
 
    ```bash
-   python3 scripts/build_openhands.py --context default
+   git tag reports-<tag> <sha>
+   git push origin reports-<tag>
    ```
 
-2. Build the Roihu image on top of it:
+   Tags follow the pattern `v<OpenHands version>-roihu<n>`, for example `v1.46.0-roihu8`. A manual run (`gh workflow run reports-image.yml -f tag=<tag> -f push=true`) does the same. The workflow builds the OmicsBase OpenHands image, with the interface from the `openhands` submodule, on the engine image named in `ENGINE_IMAGE`, builds the Roihu layer from `deployment/roihu/Dockerfile` on top, and runs `deployment/roihu/check_image.sh`. It pushes `ghcr.io/0xmuluh/omicsbase-reports:<tag>` only when every check passes: the analysis Python `/opt/venv` matches the engine's, R reports Bioconductor 3.24, and the agent server, automation and gateway start from `/opt/agent-venv`. Follow it with `gh run list --workflow reports-image.yml --limit 1`. On pull requests that touch the image it builds and checks but pushes nothing.
 
-   ```bash
-   docker build -f deployment/roihu/Dockerfile --build-arg BASE_IMAGE=omicsbase-openhands:dev \
-     -t ghcr.io/0xmuluh/omicsbase-reports:<tag> .
-   ```
-
-   Tags follow the pattern `v<OpenHands version>-roihu<n>`, for example `v1.41.0-roihu4`.
-
-3. Push it:
-
-   ```bash
-   docker push ghcr.io/0xmuluh/omicsbase-reports:<tag>
-   ```
-
-4. On Roihu, submit the Slurm job `deployment/roihu/pull_image.sbatch` with `REPORTS_TAG=<tag>` and `REPORTS_IMAGES=<folder>` set. It turns the image into an Apptainer file, `omicsbase-reports_<tag>.sif`.
-5. On a Roihu login node, publish that file:
+2. On Roihu, submit the Slurm job `deployment/roihu/pull_image.sbatch` with `REPORTS_TAG=<tag>` and `REPORTS_IMAGES=<folder>` set. It turns the image into an Apptainer file, `omicsbase-reports_<tag>.sif`.
+3. On a Roihu login node, publish that file:
 
    ```bash
    deployment/roihu/publish_sif.sh <path to .sif> <tag>
@@ -233,7 +221,7 @@ The router and the relay run as systemd services on the VM. The router keeps its
 
    It asks for a GitHub user and a token with `write:packages`, and ends with `Published oras://ghcr.io/0xmuluh/omicsbase-reports:<tag>-sif`. Each project's first launch then downloads this one file and skips the conversion.
 
-6. Set `ROIHU_IMAGE_TAG=<tag>` in `librechat/.env` and recreate `api`.
+4. Set `ROIHU_IMAGE_TAG=<tag>` in `librechat/.env` and recreate `api`.
 
 Each CSC project gets the new image on its first launch after the change. The old image files stay in the projects' `images/` folders.
 
