@@ -43,6 +43,7 @@ website:
           - start/github.qmd
           - start/reports-roihu.qmd
           - start/reports-own-computer.qmd
+          - start/publish-report.qmd
           - start/faq.qmd
       - section: "Analyses"
         href: analyses/index.qmd

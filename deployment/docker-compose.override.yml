@@ -21,6 +21,11 @@ services:
       - ROIHU_RELAY_URL=${OMICSBASE_OPENHANDS_PUBLIC_URL:-http://localhost:3001}
       - ROIHU_RELAY_FINGERPRINT=${ROIHU_RELAY_FINGERPRINT:-}
       - ROIHU_SCRIPTS_DIR=/app/roihu
+      # Published reports (/r/<name>/): written here, served by Caddy from
+      # /srv/omicsbase/published/live.
+      - OMICSBASE_PUBLISH_DIR=/app/published
+      - OMICSBASE_PUBLISH_MAX_BYTES=${OMICSBASE_PUBLISH_MAX_BYTES:-}
+      - OMICSBASE_PUBLISH_MIN_FREE_BYTES=${OMICSBASE_PUBLISH_MIN_FREE_BYTES:-}
     volumes:
       - ./api/server/controllers/auth/LogoutController.js:/app/api/server/controllers/auth/LogoutController.js:ro
       - ./api/server/routes/projects.js:/app/api/server/routes/projects.js:ro
@@ -28,6 +33,9 @@ services:
       - ./api/server/middleware/uaParser.js:/app/api/server/middleware/uaParser.js:ro
       - ./api/server/routes/index.js:/app/api/server/routes/index.js:ro
       - ./api/server/routes/roihu.js:/app/api/server/routes/roihu.js:ro
+      - ./api/server/routes/reports.js:/app/api/server/routes/reports.js:ro
+      - ./api/server/services/ReportPublishing:/app/api/server/services/ReportPublishing:ro
+      - ${OMICSBASE_PUBLISHED_DIR:-/srv/omicsbase/published}:/app/published:rw
       - ../deployment/roihu:/app/roihu:ro
       - ./api/server/index.js:/app/api/server/index.js:ro
       - ./api/server/middleware/publicPageMeta.js:/app/api/server/middleware/publicPageMeta.js:ro
