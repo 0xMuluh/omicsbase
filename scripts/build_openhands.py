@@ -18,6 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--context', default='default')
     parser.add_argument('--tag', default='omicsbase-openhands:dev')
+    parser.add_argument('--base-image', help='Engine image to build on (BASE_IMAGE; default: the Dockerfile\'s)')
     parser.add_argument('--prepared-source', type=Path, help='Reuse a locally validated source checkout/build')
     parser.add_argument('--verify-only', action='store_true', help='Verify source and test contracts without building image')
     parser.add_argument('--skip-build', action='store_true', help='Skip npm run build if already built in submodule')
@@ -75,7 +76,8 @@ def main():
         shutil.copyfile(ROOT / 'docker/openhands/patch_entrypoint.py', context / 'patch_entrypoint.py')
         shutil.copyfile(ROOT / 'deployment/roihu/roihu_router.py', context / 'roihu_router.py')
         shutil.copyfile(ROOT / 'docker/openhands/Dockerfile', context / 'Dockerfile')
-        run(['docker', '--context', args.context, 'build', '-t', args.tag, str(context)])
+        base = ['--build-arg', f'BASE_IMAGE={args.base_image}'] if args.base_image else []
+        run(['docker', '--context', args.context, 'build', *base, '-t', args.tag, str(context)])
 
     print(f'Built {args.tag}; running containers were not changed.')
 
