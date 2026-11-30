@@ -86,9 +86,9 @@ Add your key first, then choose the agent.
    Type the secret's name exactly as shown. Your keys stay in your Reports folder on Roihu.
 
 2. In the workspace header, open the agent menu. Its tooltip says **Agent:** and the agent's name.
-3. Under **Switch Agent Engine**, choose the agent. Switching starts a new conversation with it, and **New Chat** then starts the same agent.
+3. Under **Switch Agent Engine**, choose the agent. This starts a new conversation with it in the report's folder. Start later conversations the same way: **New Chat** starts one outside the report's folder. [Write a report](write-report.qmd) goes on from here.
 
-If the agent answers **Authentication required**, its secret is missing or has a different name. Add it under **Secrets** and switch to the agent again.
+If the agent answers **Authentication required**, its secret is missing or has a different name. Add it under **Secrets** and switch to the agent again. A conversation from an earlier session also answers this, because conversations do not keep their key between sessions; start a new one from the agent menu.
 
 The agent sends its requests from Roihu straight to your model provider, with your key. The requests carry what the agent reads and prints, including the contents of files it opens. The models you use in notes do not apply here. [Getting a key](models.qmd).
 
@@ -97,6 +97,18 @@ The agent sends its requests from Roihu straight to your model provider, with yo
 While your session runs, the bar at the top says **Roihu session running**, then your project, cores and memory, and the end time once Roihu reports it, for example `project_1234567 · 2 cores · 8 GiB · until 16:30`. **Stop session** is on the right.
 
 If you see **This browser could not connect to your session.**, choose **Try again**.
+
+The bar is in the **Workspace** tab of every report, because one session serves all your reports. It is the only place in OmicsBase that shows the session. On Roihu the session is also listed as the job `omicsbase-reports` under *Jobs* → *Active jobs* in the [Roihu web interface](https://www.roihu.csc.fi).
+
+## Leave and come back {#leave}
+
+The session runs on Roihu, not in your browser. Closing the tab or the browser, or going back to your notes, does not stop it, and an agent that is working carries on.
+
+To come back, sign in, open any report and choose its **Workspace** tab, in the same browser or on another computer. The bar appears again and the conversations show everything the agent did meanwhile.
+
+Signing out of OmicsBase does not stop the session either; it only ends that browser's access, so the next person to sign in there cannot reach it.
+
+The session keeps using your project's billing units until you stop it or its time runs out, whether or not the page is open.
 
 ## Stop the session {#stop}
 
