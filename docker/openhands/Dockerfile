@@ -3,6 +3,13 @@ FROM ${BASE_IMAGE}
 
 USER root
 
+# Quarto for reports, newer than the engine image's 1.6 (notes move with the next engine release).
+ARG QUARTO_VERSION=1.11.9
+RUN curl -fsSL -o /tmp/quarto.deb \
+    "https://github.com/quarto-dev/quarto-cli/releases/download/v${QUARTO_VERSION}/quarto-${QUARTO_VERSION}-linux-amd64.deb" \
+  && dpkg -i /tmp/quarto.deb \
+  && rm /tmp/quarto.deb
+
 # 1. Install Node 24 (required by Agent Canvas static server), tini, and tmux
 RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
     && apt-get install -y --no-install-recommends \
@@ -32,6 +39,8 @@ COPY --from=ghcr.io/openhands/agent-canvas:1.46.0 /opt/agent-canvas /opt/agent-c
 # 4. Copy our customized frontend build, gateway, and entrypoint
 COPY frontend/ /opt/agent-canvas/frontend/
 COPY gateway/ /opt/agent-canvas/gateway/
+# Skills the system prompt points the agent to (report writing).
+COPY skills/ /opt/omicsbase/skills/
 # Patch upstream's own entrypoint rather than carrying a copy of it.
 COPY patch_entrypoint.py /tmp/patch_entrypoint.py
 RUN python3 /tmp/patch_entrypoint.py /opt/agent-canvas/entrypoint.sh \
