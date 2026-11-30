@@ -5,7 +5,8 @@
 #
 # - the analysis Python /opt/venv is byte for byte the engine image's (file checksums and
 #   pip freeze), and `pip check` passes in it and in the agent venv /opt/agent-venv;
-# - R reports Bioconductor 3.24;
+# - R reports Bioconductor 3.24, Quarto is the Dockerfile's QUARTO_VERSION and the
+#   report-writing skill is in place;
 # - the Roihu entrypoint starts the agent server, automation and the gateway from the
 #   agent venv, the agent server keeps /opt/venv first on PATH for the agent's shells,
 #   and the session key is enforced.
@@ -28,6 +29,12 @@ fi
 for v in /opt/venv /opt/agent-venv; do
   out=$(in_image "$image" "$v/bin/pip check" 2>&1) && ok "pip check $v" || { echo "$out"; bad "pip check $v"; }
 done
+
+want=$(sed -n 's/^ARG QUARTO_VERSION=//p' docker/openhands/Dockerfile)
+quarto=$(in_image "$image" "quarto --version" 2>&1)
+[ "$quarto" = "$want" ] && ok "Quarto $quarto" || bad "Quarto is $quarto, not $want"
+in_image "$image" "test -f /opt/omicsbase/skills/scientific-report-writing/SKILL.md" \
+  && ok "report-writing skill in /opt/omicsbase/skills" || bad "report-writing skill missing"
 
 bioc=$(docker run --rm --entrypoint Rscript "$image" -e 'cat(R.version.string, "| Bioconductor", as.character(BiocManager::version()))' 2>&1)
 case "$bioc" in *"Bioconductor 3.24") ok "$bioc" ;; *) echo "$bioc"; bad "R does not report Bioconductor 3.24" ;; esac

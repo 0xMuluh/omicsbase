@@ -71,9 +71,24 @@ The first time anyone in a project launches Reports, Roihu downloads the Reports
 
 ## Choose an agent and add your key {#agent-and-model}
 
-1. In the workspace header, open the agent menu. Its tooltip says **Agent:** and the agent's name.
-2. Under **Switch Agent Engine**, choose **Default OpenHands**, **Codex Agent**, **Claude Code**, **Gemini CLI**, **Pi** or **OpenCode**. Switching starts a new conversation with the agent.
-3. Open the agent's settings in the workspace and paste the key from your model provider.
+Add your key first, then choose the agent.
+
+1. In the workspace, open **Settings** (the gear at the bottom left) and add the key for the agent you want:
+
+   | Agent | Where | Name |
+   | --- | --- | --- |
+   | **Claude Code**, **Pi** | **Secrets** → add a secret | `ANTHROPIC_API_KEY` |
+   | **Codex Agent** | **Secrets** → add a secret | `OPENAI_API_KEY` |
+   | **Gemini CLI** | **Secrets** → add a secret | `GEMINI_API_KEY` |
+   | **OpenCode** | **Secrets** → add a secret | `OPENROUTER_API_KEY` |
+   | **Default OpenHands** | **LLM** → **Add LLM Profile**: the provider, the model and the key | |
+
+   Type the secret's name exactly as shown. Your keys stay in your Reports folder on Roihu.
+
+2. In the workspace header, open the agent menu. Its tooltip says **Agent:** and the agent's name.
+3. Under **Switch Agent Engine**, choose the agent. Switching starts a new conversation with it, and **New Chat** then starts the same agent.
+
+If the agent answers **Authentication required**, its secret is missing or has a different name. Add it under **Secrets** and switch to the agent again.
 
 The agent sends its requests from Roihu straight to your model provider, with your key. The requests carry what the agent reads and prints, including the contents of files it opens. The models you use in notes do not apply here. [Getting a key](models.qmd).
 

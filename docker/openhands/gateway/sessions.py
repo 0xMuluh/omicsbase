@@ -4,6 +4,7 @@ import json
 import time
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request, Header
 from fastapi.responses import JSONResponse
@@ -298,6 +299,7 @@ Deliver the analysis report as a multi-page Quarto website. Determine the chapte
 - Maintain a `_quarto.yml` declaring a `project: type: website`, `output-dir: _site`, and the render list including `index.qmd`. The OmicsBase preview service expects `_site/index.html`. Ensure all reader-facing pages appear in both the render list and site navigation, resolving to existing files.
 - Use executable `.qmd` documents for chapter-specific analysis, results, figures, tables, and interpretation. Centralize shared setup (data import, shared models, helper functions) in sourced R scripts.
 - All computational code chunks in `.qmd` documents must use the R engine (e.g., ```{{r}}). Do NOT use python code chunks.
+- Write the report as the report-writing skill in `/opt/omicsbase/skills/scientific-report-writing/SKILL.md` describes; read it and the files it links before writing pages.
 - Configure shared document styling in the `format: html:` block: `code-fold: true`, table of contents (`toc: true`), and consistent figure dimensions. Include `sessionInfo()` at the conclusion of the report.
 - Use relative paths from the project root. Treat `data/` as read-only input and write all generated assets to dedicated output directories.
 - Use HTML, CSS/SCSS, and presentation JavaScript when needed for the website interface; all scientific computation and data analysis must remain in R.
@@ -384,6 +386,40 @@ async def session(
     return resp
 
 
+# OpenHands' own agent profile; picking Default OpenHands in Reports makes it active again.
+DEFAULT_AGENT_PROFILE = "default"
+
+
+async def _saved_secrets(client: httpx.AsyncClient, headers: dict) -> dict:
+    """Every secret the user saved under Settings → Secrets, as a reference the agent server
+    resolves from its own store when the agent starts (as the OpenHands frontend sends them),
+    so keys reach ACP agents on Roihu without passing through the gateway."""
+    resp = await client.get(f"{AGENT_SERVER_URL}/api/settings/secrets", headers=headers)
+    resp.raise_for_status()
+    return {
+        item["name"]: {
+            "kind": "LookupSecret",
+            "url": f"/api/settings/secrets/{quote(item['name'], safe='')}",
+            "headers": {"X-Session-API-Key": headers["X-Session-API-Key"]},
+        }
+        for item in resp.json().get("secrets", [])
+    }
+
+
+async def _activate_agent_profile(client: httpx.AsyncClient, headers: dict, name: str, body: dict | None):
+    """Make the chosen engine the active agent profile (saving it first for an ACP engine),
+    so the composer, its send check and New Chat follow the engine picked in Reports."""
+    if body is not None:
+        saved = await client.post(f"{AGENT_SERVER_URL}/api/agent-profiles/{name}", headers=headers, json=body)
+        saved.raise_for_status()
+    listed = await client.get(f"{AGENT_SERVER_URL}/api/agent-profiles", headers=headers)
+    listed.raise_for_status()
+    profile_id = next((p["id"] for p in listed.json().get("profiles", []) if p.get("name") == name), None)
+    if profile_id:
+        activated = await client.post(f"{AGENT_SERVER_URL}/api/agent-profiles/{profile_id}/activate", headers=headers)
+        activated.raise_for_status()
+
+
 @router.post("/api/omicsbase/conversations")
 async def create_conversation(
     data: Optional[TicketRequest] = None,
@@ -434,24 +470,34 @@ async def create_conversation(
             settings = settings_resp.json()
             agent_settings = settings.get("agent_settings", {})
 
-            secrets = {}
+            secrets = await _saved_secrets(client, headers)
             acp = ACP_ENGINES.get(agent_engine)
             if acp:
                 provider = get_acp_provider(agent_engine)
                 if provider is None:
                     raise HTTPException(status_code=400, detail=f"Unknown agent engine: {agent_engine}")
+                model = data.model if data and data.model else acp["model"]
                 # ACP agents bring their own model client; SDK 1.62 rejects an `llm` block for them.
                 agent_settings.pop("agent", None)
                 agent_settings.pop("llm", None)
                 agent_settings["agent_kind"] = "acp"
                 agent_settings["acp_server"] = provider.key
                 agent_settings["acp_command"] = [*provider.default_command, *acp.get("args", [])]
-                agent_settings["acp_model"] = (data.model if data and data.model else acp["model"])
+                agent_settings["acp_model"] = model
+                # A saved secret wins; otherwise the gateway's environment (the VM and local
+                # installs, where OmicsBase provides the keys).
                 for secret_name, env_names in acp["secrets"].items():
                     value = next((os.environ[n] for n in env_names if os.environ.get(n)), None)
-                    if value:
-                        secrets[secret_name] = value
+                    if value and secret_name not in secrets:
+                        secrets[secret_name] = {"kind": "StaticSecret", "value": value}
+                await _activate_agent_profile(client, headers, f"omicsbase-{agent_engine}", {
+                    "agent_kind": "acp",
+                    "acp_server": provider.key,
+                    "acp_model": model,
+                    "acp_args": acp.get("args") or None,
+                })
             else:  # "openhands" default
+                await _activate_agent_profile(client, headers, DEFAULT_AGENT_PROFILE, None)
                 agent_settings["agent_kind"] = "openhands"
                 llm_settings = agent_settings.get("llm") or {}
                 if os.environ.get("LLM_MODEL"):
@@ -480,11 +526,7 @@ async def create_conversation(
                 },
             }
             if secrets:
-                payload["secrets"] = {
-                    k: {"kind": "StaticSecret", "value": str(v)}
-                    for k, v in secrets.items()
-                    if v
-                }
+                payload["secrets"] = secrets
 
             resp = await client.post(
                 f"{AGENT_SERVER_URL}/api/conversations",
