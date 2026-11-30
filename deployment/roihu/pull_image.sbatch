@@ -28,8 +28,8 @@ export APPTAINER_CACHEDIR=$shm/cache
 export APPTAINER_TMPDIR=$shm/tmp
 mkdir -p "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR"
 
-# Fast path: the finished image, published with each release (publish_sif.sh). Otherwise
-# convert the Docker image (about 7 minutes and 64 GB of memory).
+# Fast path: the finished image, published with each release by .github/workflows/reports-sif.yml.
+# Otherwise convert the Docker image (about 5 minutes and 64 GB of memory).
 pull() {
   apptainer pull --force "$work/image.sif" "oras://ghcr.io/0xmuluh/omicsbase-reports:$tag-sif" && return
   echo "No published image for $tag; converting the Docker image."

@@ -34,7 +34,7 @@ The `projects/` folder holds note and report files at run time. Git ignores it.
 | `docker-compose.override.yml` | Production additions to LibreChat's `docker-compose.yml`: the LibreChat image tag, the engine service, the server files mounted from the checkout, and the Roihu settings. |
 | `librechat.yaml` | Production LibreChat settings: model endpoints, the `notethreads` MCP server, model specs. |
 | `Caddyfile.production` | The web server rules for the three production hosts. |
-| `roihu/` | Reports sessions: `roihu_router.py` (the router), `reports.sbatch` and `pull_image.sbatch` (Roihu jobs), `Dockerfile` (the Reports image for Roihu and own computers), `roihu_entrypoint.py`, `connect.py` (pairing an own computer) and `publish_sif.sh`. |
+| `roihu/` | Reports sessions: `roihu_router.py` (the router), `reports.sbatch` and `pull_image.sbatch` (Roihu jobs), `Dockerfile` (the Reports image for Roihu and own computers), `roihu_entrypoint.py`, and `connect.py` (pairing an own computer). |
 | `lumi-k/engine.yaml` | The Kubernetes manifest for the notes engine on LUMI-K. |
 | `rahti/Dockerfile` | Makes the engine image run as a random non-root user, which Kubernetes platforms at CSC require. The LUMI-K image is built with it. |
 | `seo/` | `robots.txt` and the search-console verification file. |

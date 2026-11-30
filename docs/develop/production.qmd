@@ -212,16 +212,9 @@ The router and the relay run as systemd services on the VM. The router keeps its
 
    Tags follow the pattern `v<OpenHands version>-roihu<n>`, for example `v1.46.0-roihu8`. A manual run (`gh workflow run reports-image.yml -f tag=<tag> -f push=true`) does the same. The workflow builds the OmicsBase OpenHands image, with the interface from the `openhands` submodule, on the engine image named in `ENGINE_IMAGE`, builds the Roihu layer from `deployment/roihu/Dockerfile` on top, and runs `deployment/roihu/check_image.sh`. It pushes `ghcr.io/0xmuluh/omicsbase-reports:<tag>` only when every check passes: the analysis Python `/opt/venv` matches the engine's, R reports Bioconductor 3.24, and the agent server, automation and gateway start from `/opt/agent-venv`. Follow it with `gh run list --workflow reports-image.yml --limit 1`. On pull requests that touch the image it builds and checks but pushes nothing.
 
-2. On Roihu, submit the Slurm job `deployment/roihu/pull_image.sbatch` with `REPORTS_TAG=<tag>` and `REPORTS_IMAGES=<folder>` set. It turns the image into an Apptainer file, `omicsbase-reports_<tag>.sif`.
-3. On a Roihu login node, publish that file:
+   After the push, the workflow makes the image's Apptainer file and publishes it as `oras://ghcr.io/0xmuluh/omicsbase-reports:<tag>-sif` (`.github/workflows/reports-sif.yml`), with the workflow's own token. Each CSC project's first launch downloads this one file into its `images/` folder (`deployment/roihu/pull_image.sbatch`) instead of converting the image. For an image pushed earlier, run `gh workflow run reports-sif.yml -f tag=<tag>`.
 
-   ```bash
-   deployment/roihu/publish_sif.sh <path to .sif> <tag>
-   ```
-
-   It asks for a GitHub user and a token with `write:packages`, and ends with `Published oras://ghcr.io/0xmuluh/omicsbase-reports:<tag>-sif`. Each project's first launch then downloads this one file and skips the conversion.
-
-4. Set `ROIHU_IMAGE_TAG=<tag>` in `librechat/.env` and recreate `api`.
+2. Set `ROIHU_IMAGE_TAG=<tag>` in `librechat/.env` and recreate `api`.
 
 Each CSC project gets the new image on its first launch after the change. The old image files stay in the projects' `images/` folders.
 

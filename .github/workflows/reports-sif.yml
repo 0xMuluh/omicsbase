@@ -1,0 +1,48 @@
+# Make the Apptainer file (.sif) of a Reports image already on ghcr.io and publish it as
+# ghcr.io/0xmuluh/omicsbase-reports:<tag>-sif, so a project's first Reports launch on Roihu
+# downloads one file (deployment/roihu/pull_image.sbatch) instead of converting the image.
+# reports-image.yml calls it after each push; run it by hand for an earlier image:
+#   gh workflow run reports-sif.yml -f tag=v1.46.0-roihu9
+name: Reports SIF
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag already on ghcr.io, such as v1.46.0-roihu9
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY_IMAGE: ghcr.io/0xmuluh/omicsbase-reports
+
+jobs:
+  sif:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: jlumbroso/free-disk-space@v2.0.0
+      # Roihu's version, so the file is the one pull_image.sbatch would make.
+      - uses: eWaterCycle/setup-apptainer@v3.0.0
+        with:
+          apptainer-version: 1.4.5
+      - name: Build and publish
+        env:
+          TAG: ${{ inputs.tag }}
+          TOKEN: ${{ github.token }}
+        run: |
+          case "$TAG" in v*-roihu*) ;; *) echo "Unexpected image tag: $TAG"; exit 1 ;; esac
+          export APPTAINER_TMPDIR=$RUNNER_TEMP APPTAINER_CACHEDIR=$RUNNER_TEMP/cache
+          apptainer build image.sif "docker://$REGISTRY_IMAGE:$TAG"
+          ls -l image.sif
+          echo "$TOKEN" | apptainer registry login -u "${{ github.actor }}" --password-stdin oras://ghcr.io
+          apptainer push image.sif "oras://$REGISTRY_IMAGE:$TAG-sif"
+          echo "Published oras://$REGISTRY_IMAGE:$TAG-sif" >> "$GITHUB_STEP_SUMMARY"
