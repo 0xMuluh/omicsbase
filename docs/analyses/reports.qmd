@@ -26,12 +26,14 @@ At the end of an analysis, ask the note to render its work as a small Quarto web
 
 For a larger project, use Reports, where an analysis agent works through the project on your data and writes the report. On omicsbase.utu.fi it runs on CSC's Roihu supercomputer; [Reports on Roihu](../start/reports-roihu.qmd) explains the setup. Without a Roihu account, choose **Use my own computer** on the Reports page to run the agent on any machine with Docker.
 
+[Write a report](../start/write-report.qmd) goes through one report from the plan to publishing.
+
 <!-- screenshot: reports-rendered-site — a finished multi-page report open in Reports, with the file list and the agent beside it -->
 
 A report from Reports is a multi-page Quarto website:
 
 - The agent picks the chapters from your study and keeps the site menu in step with the pages.
-- Each page has its R code folded and a table of contents at the side.
+- Each page has a table of contents at the side. The R code is kept in the report's folder, not shown on the pages; ask the agent if you want it shown.
 - As its last step, the agent renders the site, looks at the pages, figures and tables, and checks the numbers in the text against the R output.
 - The first page starts with the study question and what the data support. Each result is linked to the question, the evidence, its interpretation and its limits.
 - The report ends with `sessionInfo()`, which lists R and every package version used. Every session runs in the same fixed container image.
