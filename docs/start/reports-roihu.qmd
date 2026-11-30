@@ -192,6 +192,8 @@ Your files are stored in your CSC project's scratch folder on Roihu:
 
 Other members of the project cannot read your folder. The agent can, while your session runs. Your reports, agent settings and conversations are kept between sessions.
 
+Of Roihu's three disk areas, the agent reaches only part of one. In scratch it sees `users/<your-csc-username>/` in the project you chose: `home/` is its home folder and `projects/` is its `/projects`. It cannot see the rest of the project's scratch, other members' folders or your other projects. Your own home folder (`/users/<your-csc-username>`) and the project's `/projappl` are not available to it. It can also use CSC's software under `/appl` and read the CSC datasets under `/dataset` that your account may read. Your CSC access token is not passed to the agent.
+
 To download or upload files without a session, use the file browser of the [Roihu web interface](https://docs.csc.fi/supercomputing/webinterface/) at [www.roihu.csc.fi](https://www.roihu.csc.fi).
 
 CSC deletes files in scratch that nobody has opened or changed for 180 days (90 days in projects with 5 TiB of scratch or more), and warns at least a month before. Copy reports you want to keep to other storage. See CSC's [disk cleaning policy](https://docs.csc.fi/supercomputing/usage-policy/#disk-cleaning).
