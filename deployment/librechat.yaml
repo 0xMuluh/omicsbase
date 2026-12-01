@@ -1,4 +1,4 @@
-version: 1.2.0
+version: 1.3.19
 
 cache: true
 
@@ -13,6 +13,7 @@ balance:
   refillAmount: 5000000
 
 interface:
+  webSearch: true
   appTitle: "OmicsBase"
   modelSelect: true
   customFooter: "OmicsBase | University of Turku | [Support](mailto:gtmulu@utu.fi)"
@@ -71,12 +72,16 @@ fileConfig:
         - "application/octet-stream"
 
 mcpSettings:
+  defaultServers:
+    - "notethreads"
   allowedDomains:
     - 'omicsbase-engine-omicsbase-utu.apps.lumi-k.eu'
     - 'engine'
     - 'http://engine:8001'
     - 'host.docker.internal'
     - 'localhost'
+    - 'api.githubcopilot.com'
+    - 'github.com'
   allowedAddresses:
     - 'engine:8001'
 
@@ -93,9 +98,33 @@ mcpServers:
     timeout: 660000
     serverInstructions: true
 
+  github:
+    type: streamable-http
+    url: https://api.githubcopilot.com/mcp/
+    title: GitHub
+    headers:
+      X-MCP-Toolsets: "default,actions,projects,code_quality"
+    requiresOAuth: true
+    oauth:
+      authorization_url: https://github.com/login/oauth/authorize
+      token_url: https://github.com/login/oauth/access_token
+      client_id: "${GITHUB_MCP_CLIENT_ID}"
+      client_secret: "${GITHUB_MCP_CLIENT_SECRET}"
+      redirect_uri: https://omicsbase.utu.fi/api/mcp/github/oauth/callback
+      code_challenge_methods_supported: ["S256"]
+    timeout: 120000
+    serverInstructions: |
+      You can open GitHub: when the user gives a GitHub link or mentions a repository, pull request,
+      issue or their repositories, use these tools to read it. Never say you cannot open GitHub links.
+      Every commit you create through these tools (files, branches, pull requests) ends its
+      message with a blank line and then:
+      Co-authored-by: OmicsBase <361504995+omicsbase[bot]@users.noreply.github.com>
+      Every pull request, issue, review and comment you write ends with the line:
+      Made with OmicsBase (https://omicsbase.utu.fi)
+
 endpoints:
   agents:
-    # Each tool call uses two graph steps; 40 allows about 19 calls per turn (lookups included).
+    # Each tool call uses two graph steps; 24 allows about 11 calls per turn (lookups included).
     recursionLimit: 40
     maxRecursionLimit: 50
   custom:
@@ -178,6 +207,36 @@ endpoints:
         "anthropic/claude-sonnet-5.5": { prompt: 0, completion: 0, context: 1000000 }
         "google/gemini-3.8-flash": { prompt: 0, completion: 0, context: 1048576 }
         "openai/gpt-6-luna": { prompt: 0, completion: 0, context: 1050000 }
+    - name: "Anthropic (own key)"
+      provider: "anthropic"
+      apiKey: "user_provided"
+      baseURL: "https://api.anthropic.com"
+      headers:
+        anthropic-version: "2023-06-01"
+      models:
+        default: ["claude-sonnet-5-5"]
+        fetch: true
+      titleConvo: true
+      modelDisplayLabel: "Anthropic"
+      iconURL: "anthropic"
+    - name: "OpenAI (own key)"
+      apiKey: "user_provided"
+      baseURL: "https://api.openai.com/v1"
+      models:
+        default: ["gpt-6-luna"]
+        fetch: true
+      titleConvo: true
+      modelDisplayLabel: "OpenAI"
+      iconURL: "openai"
+    - name: "Google (own key)"
+      apiKey: "user_provided"
+      baseURL: "https://generativelanguage.googleapis.com/v1beta/openai"
+      models:
+        default: ["gemini-4-hydrogen"]
+        fetch: true
+      titleConvo: true
+      modelDisplayLabel: "Google"
+      iconURL: "google"
     # Featherless: pay per token from our credit. Its catalogue is huge, so models are
     # listed by hand: only families with native tool calls (Qwen 3, Kimi K2), 262k context.
     - name: "Featherless"
@@ -199,6 +258,87 @@ endpoints:
         "Qwen/Qwen3.5-397B-A17B": { prompt: 0.55, completion: 3.5, context: 262144 }
         "moonshotai/Kimi-K2.6": { prompt: 0.8, completion: 3.4, context: 262144 }
         "moonshotai/Kimi-K2.7-Code": { prompt: 0.8, completion: 3.4, context: 262144 }
+    # Aitta: CSC's open-weight models on LUMI (OpenAI-compatible). Billed in GPU-hours to a LUMI
+    # project, not in money; no personal or sensitive data (Aitta terms of use). Contexts are each
+    # model's native length, to be replaced by the lengths Aitta serves once measured.
+    # Our project token, for admins only: no group (role USER) spec points here, and enforced
+    # specs refuse any other endpoint. Credits count GPU-hours (1M credits = 1 GPU-hour, Aitta's
+    # published rates), so the daily balance caps each account at 5 GPU-hours.
+    - name: "Aitta (CSC)"
+      apiKey: "${AITTA_API_KEY}"
+      baseURL: "https://aitta-api.csc.fi/openai/v1"
+      models:
+        default:
+          - "openai/gpt-oss-120b"
+          - "Qwen/Qwen3-Coder-Next"
+          - "Qwen/Qwen3.8-27B"
+          - "Qwen/Qwen-AgentWorld-35B-A3B"
+          - "Qwen/Qwen3.6-27B"
+          - "Qwen/Qwen3.6-35B-A3B"
+          - "Qwen/Qwen3-VL-30B-A3B-Thinking"
+          - "meta-llama/Llama-3.3-70B-Instruct"
+          - "google/gemma-4-31b-it"
+          - "google/gemma-4-26B-A4B-it"
+          - "google/gemma-3-27b-it"
+          - "allenai/Olmo-3.1-32B-Instruct"
+          - "swiss-ai/Apertus-70B-Instruct-2509"
+          - "mistralai/Ministral-3-14B-Reasoning-2512"
+        fetch: false
+      titleConvo: false
+      modelDisplayLabel: "Aitta (CSC)"
+      tokenConfig:
+        "openai/gpt-oss-120b": { prompt: 0.0194, completion: 4.1209, context: 131072 }
+        "Qwen/Qwen3-Coder-Next": { prompt: 0.234, completion: 7.762, context: 262144 }
+        "Qwen/Qwen3.8-27B": { prompt: 0.2, completion: 6.8, context: 262144 }
+        "Qwen/Qwen-AgentWorld-35B-A3B": { prompt: 0.0887, completion: 3.5736, context: 262144 }
+        "Qwen/Qwen3.6-27B": { prompt: 0.1809, completion: 6.8415, context: 262144 }
+        "Qwen/Qwen3.6-35B-A3B": { prompt: 0.0887, completion: 3.5736, context: 262144 }
+        "Qwen/Qwen3-VL-30B-A3B-Thinking": { prompt: 0.2656, completion: 4.5215, context: 262144 }
+        "meta-llama/Llama-3.3-70B-Instruct": { prompt: 0.1992, completion: 15.1134, context: 131072 }
+        "google/gemma-4-31b-it": { prompt: 0.0809, completion: 6.6079, context: 262144 }
+        "google/gemma-4-26B-A4B-it": { prompt: 0.0161, completion: 1.9133, context: 262144 }
+        "google/gemma-3-27b-it": { prompt: 0.295, completion: 8.8757, context: 131072 }
+        "allenai/Olmo-3.1-32B-Instruct": { prompt: 0.295, completion: 8.8757, context: 65536 }
+        "swiss-ai/Apertus-70B-Instruct-2509": { prompt: 0.224, completion: 15.3846, context: 65536 }
+        "mistralai/Ministral-3-14B-Reasoning-2512": { prompt: 0.1325, completion: 3.7106, context: 262144 }
+    # A user with their own LUMI project pastes their own Aitta token; their project pays.
+    - name: "Aitta (own token)"
+      apiKey: "user_provided"
+      baseURL: "https://aitta-api.csc.fi/openai/v1"
+      models:
+        default:
+          - "openai/gpt-oss-120b"
+          - "Qwen/Qwen3-Coder-Next"
+          - "Qwen/Qwen3.8-27B"
+          - "Qwen/Qwen-AgentWorld-35B-A3B"
+          - "Qwen/Qwen3.6-27B"
+          - "Qwen/Qwen3.6-35B-A3B"
+          - "Qwen/Qwen3-VL-30B-A3B-Thinking"
+          - "meta-llama/Llama-3.3-70B-Instruct"
+          - "google/gemma-4-31b-it"
+          - "google/gemma-4-26B-A4B-it"
+          - "google/gemma-3-27b-it"
+          - "allenai/Olmo-3.1-32B-Instruct"
+          - "swiss-ai/Apertus-70B-Instruct-2509"
+          - "mistralai/Ministral-3-14B-Reasoning-2512"
+        fetch: false
+      titleConvo: false
+      modelDisplayLabel: "Aitta (own token)"
+      tokenConfig:
+        "openai/gpt-oss-120b": { prompt: 0, completion: 0, context: 131072 }
+        "Qwen/Qwen3-Coder-Next": { prompt: 0, completion: 0, context: 262144 }
+        "Qwen/Qwen3.8-27B": { prompt: 0, completion: 0, context: 262144 }
+        "Qwen/Qwen-AgentWorld-35B-A3B": { prompt: 0, completion: 0, context: 262144 }
+        "Qwen/Qwen3.6-27B": { prompt: 0, completion: 0, context: 262144 }
+        "Qwen/Qwen3.6-35B-A3B": { prompt: 0, completion: 0, context: 262144 }
+        "Qwen/Qwen3-VL-30B-A3B-Thinking": { prompt: 0, completion: 0, context: 262144 }
+        "meta-llama/Llama-3.3-70B-Instruct": { prompt: 0, completion: 0, context: 131072 }
+        "google/gemma-4-31b-it": { prompt: 0, completion: 0, context: 262144 }
+        "google/gemma-4-26B-A4B-it": { prompt: 0, completion: 0, context: 262144 }
+        "google/gemma-3-27b-it": { prompt: 0, completion: 0, context: 131072 }
+        "allenai/Olmo-3.1-32B-Instruct": { prompt: 0, completion: 0, context: 65536 }
+        "swiss-ai/Apertus-70B-Instruct-2509": { prompt: 0, completion: 0, context: 65536 }
+        "mistralai/Ministral-3-14B-Reasoning-2512": { prompt: 0, completion: 0, context: 262144 }
     - name: "OpenCode"
       apiKey: "${OPENCODE_API_KEY}"
       baseURL: "${OPENCODE_BASE_URL}"
@@ -232,217 +372,87 @@ endpoints:
       modelDisplayLabel: "APMIX (Anthropic)"
       iconURL: "anthropic"
 
+    # Kilo Code gateway: free models need no account or key. LibreChat requires an apiKey,
+    # so a placeholder is set and the Authorization header is sent as a bare Bearer (Kilo
+    # rejects any unknown token; the agents client refuses an empty header). Only the free models that passed an R tool-call test on 2026-11-23.
+    # stealth/glyph-cluster is an anonymous early-access model; its provider keeps prompts.
+    - name: "Kilo (free)"
+      apiKey: "kilo-free"
+      baseURL: "https://api.kilo.ai/api/gateway"
+      headers:
+        Authorization: "Bearer"
+      models:
+        default:
+          - "kilo-auto/free"
+          - "stealth/glyph-cluster"
+          - "reflection/beam-free"
+          - "inclusionai/ling-3.2-flash:free"
+          - "baidu/ernie-5.5-flash-preview:free"
+          - "particle-ai/particle-1:free"
+          - "recursive/flint-v1.0:free"
+          - "nvidia/nemotron-3-ultra-550b-a55b:free"
+          - "nvidia/nemotron-3.5-super-vl:free"
+          - "nvidia/nemotron-3.5-lightning:free"
+        fetch: false
+      tokenConfig:
+        "kilo-auto/free": {prompt: 0, completion: 0, context: 256000}
+        "stealth/glyph-cluster": {prompt: 0, completion: 0, context: 256000}
+        "reflection/beam-free": {prompt: 0, completion: 0, context: 1048576}
+        "inclusionai/ling-3.2-flash:free": {prompt: 0, completion: 0, context: 1048576}
+        "baidu/ernie-5.5-flash-preview:free": {prompt: 0, completion: 0, context: 1024000}
+        "particle-ai/particle-1:free": {prompt: 0, completion: 0, context: 1048576}
+        "recursive/flint-v1.0:free": {prompt: 0, completion: 0, context: 262144}
+        "nvidia/nemotron-3-ultra-550b-a55b:free": {prompt: 0, completion: 0, context: 1000000}
+        "nvidia/nemotron-3.5-super-vl:free": {prompt: 0, completion: 0, context: 1000000}
+        "nvidia/nemotron-3.5-lightning:free": {prompt: 0, completion: 0, context: 1000000}
+      titleConvo: true
+      titleModel: "nvidia/nemotron-3.5-lightning:free"
+      modelDisplayLabel: "Kilo (free)"
+
+# Web search in notes: Tavily searches and reads the pages it finds (one key, TAVILY_API_KEY
+# in .env). Papers come from the notes engine's search_literature (Europe PMC) instead.
+webSearch:
+  searchProvider: "tavily"
+  scraperProvider: "tavily"
+  rerankerType: "none"
+  tavilyApiKey: "${TAVILY_API_KEY}"
+
 modelSpecs:
   enforce: false
   prioritize: true
   list:
-    # --- Recording Models (Highest Reliability) ---
-    - name: "gemini-3.8-flash"
-      label: "Gemini 3.8 Flash"
-      description: "Next-gen Google multimodal reasoning model"
+    - name: "gpt-6-luna-openai"
+      label: "GPT-6 Luna"
+      webSearch: true
+      iconURL: "openai"
+      description: "Default for University of Turku sign-in"
       default: true
       preset:
-        endpoint: "google"
-        model: "gemini-3.8-flash"
+        endpoint: "openAI"
+        model: "gpt-6-luna"
+        useResponsesApi: true
       mcpServers:
         - "notethreads"
 
-    - name: "gpt-6-luna"
-      label: "GPT-6 Luna"
-      iconURL: "openai"
-      description: "Fast, low-cost and follows instructions closely"
-      preset:
-        endpoint: "OpenRouter"
-        model: "openai/gpt-6-luna"
-      mcpServers:
-        - "notethreads"
-
-    - name: "gemini-4-argon"
-      label: "Gemini 4 Argon"
-      iconURL: "google"
-      description: "Google's newest and strongest model for complex analyses"
-      preset:
-        endpoint: "google"
-        model: "gemini-4-argon"
-      mcpServers:
-        - "notethreads"
-
-    - name: "gemini-3.1-pro"
-      label: "Gemini 3.1 Pro"
-      iconURL: "google"
-      description: "Google's Pro model, faster than Argon"
-      preset:
-        endpoint: "google"
-        model: "gemini-3.1-pro-preview"
-      mcpServers:
-        - "notethreads"
-
-    - name: "claude-sonnet-4-6-free"
-      label: "Claude Sonnet 4.6 (Free)"
-      description: "Anthropic's Sonnet 4.6 on APMIX's free tier; limits may apply"
-      iconURL: "anthropic"
-      preset:
-        endpoint: "APMIX"
-        model: "claude-sonnet-4-6-free"
-      mcpServers:
-        - "notethreads"
-
-    - name: "glm-5.2"
-      label: "GLM-5.2 (ZenMux)"
-      iconURL: "/assets/providers/zai.svg"
-      description: "High-capability reasoning and coding model via ZenMux"
-      preset:
-        endpoint: "ZenMux"
-        model: "glm-5.2"
-      mcpServers:
-        - "notethreads"
-
-    - name: "gemini-3.7-flash"
-      label: "Gemini 3.7 Flash"
-      description: "High-speed hybrid reasoning model"
-      preset:
-        endpoint: "google"
-        model: "gemini-3.7-flash"
-      mcpServers:
-        - "notethreads"
-
-    # --- Fast / Free Models ---
-    - name: "apmix-deepseek-flash"
-      label: "DeepSeek V4 Flash (APMIX Free)"
-      iconURL: "deepseek"
-      description: "High-speed reasoning model with 1M context via APMIX"
-      preset:
-        endpoint: "APMIX"
-        model: "deepseek-v4-flash-free"
-      mcpServers:
-        - "notethreads"
-
-    - name: "space-bunny"
-      label: "Space Bunny (Free)"
+    - name: "nemotron-3-ultra-free"
+      label: "Nemotron 3 Ultra (Free)"
       iconURL: "openrouter"
-      description: "Fast multimodal reasoning with 1M context via OpenRouter"
+      description: "Default for Google sign-in; free, daily limits apply"
       preset:
         endpoint: "OpenRouter"
-        model: "stealth/space-bunny-alpha"
+        model: "nvidia/nemotron-3-ultra-550b-a55b:free"
       mcpServers:
         - "notethreads"
 
-    - name: "opencode-space-bunny"
-      label: "Space Bunny (OpenCode)"
-      iconURL: "/assets/providers/opencode.svg"
-      description: "Fast reasoning model via OpenCode Zen API"
-      preset:
-        endpoint: "OpenCode"
-        model: "space-bunny-free"
-      mcpServers:
-        - "notethreads"
+    - name: "gemini-4-neon"
+      label: "Gemini 4 Neon"
 
-    - name: "apmix-space-bunny"
-      label: "Space Bunny (APMIX Free)"
-      iconURL: "/assets/providers/apmix.ico"
-      description: "Multimodal reasoning with 1M context via APMIX"
-      preset:
-        endpoint: "APMIX"
-        model: "space-bunny-free"
-      mcpServers:
-        - "notethreads"
-
-    - name: "nex-mini-free"
-      label: "Nex AGI Mini (Free)"
-      iconURL: "openrouter"
-      description: "Fast compact reasoning model via OpenRouter"
-      preset:
-        endpoint: "OpenRouter"
-        model: "nex-agi/nex-n2.5-mini:free"
-      mcpServers:
-        - "notethreads"
-
-    - name: "cohere-code-free"
-      label: "Cohere Code (Free)"
-      iconURL: "cohere"
-      description: "Code generation and scripting model via OpenRouter"
-      preset:
-        endpoint: "OpenRouter"
-        model: "cohere/north-mini-code:free"
-      mcpServers:
-        - "notethreads"
-
-    - name: "byok-claude-sonnet-5-5"
-      label: "Claude Sonnet 5.5 (your OpenRouter key)"
-      iconURL: "anthropic"
-      description: "Strongest analysis model; billed to your own OpenRouter account"
-      preset:
-        endpoint: "OpenRouter (own key)"
-        model: "anthropic/claude-sonnet-5.5"
-      mcpServers:
-        - "notethreads"
-
-    - name: "byok-gemini-3-8-flash"
-      label: "Gemini 3.8 Flash (your OpenRouter key)"
+      webSearch: true
       iconURL: "google"
-      description: "Fast and capable; billed to your own OpenRouter account"
+      description: "Google Gemini 4 Neon, 1M context"
       preset:
-        endpoint: "OpenRouter (own key)"
-        model: "google/gemini-3.8-flash"
-      mcpServers:
-        - "notethreads"
-
-    - name: "byok-gpt-6-luna"
-      label: "GPT-6 Luna (your OpenRouter key)"
-      iconURL: "openai"
-      description: "Very low cost; billed to your own OpenRouter account"
-      preset:
-        endpoint: "OpenRouter (own key)"
-        model: "openai/gpt-6-luna"
-      mcpServers:
-        - "notethreads"
-
-    - name: "featherless-qwen3-8-flash-next"
-      label: "Qwen 3.8 Flash Next (Featherless)"
-      iconURL: "/assets/qwen.svg"
-      description: "Fast and very low cost"
-      preset:
-        endpoint: "Featherless"
-        model: "Qwen/Qwen3.8-Flash-Next"
-      mcpServers:
-        - "notethreads"
-
-    - name: "featherless-qwen3-8-27b"
-      label: "Qwen 3.8 27B (Featherless)"
-      iconURL: "/assets/qwen.svg"
-      description: "Compact, quick everyday model"
-      preset:
-        endpoint: "Featherless"
-        model: "Qwen/Qwen3.8-27B"
-      mcpServers:
-        - "notethreads"
-
-    - name: "featherless-qwen3-5-397b"
-      label: "Qwen 3.5 397B (Featherless)"
-      iconURL: "/assets/qwen.svg"
-      description: "Large Qwen model for harder analyses"
-      preset:
-        endpoint: "Featherless"
-        model: "Qwen/Qwen3.5-397B-A17B"
-      mcpServers:
-        - "notethreads"
-
-    - name: "featherless-kimi-k2-6"
-      label: "Kimi K2.6 (Featherless)"
-      iconURL: "moonshot"
-      description: "Strong at multi-step tool use"
-      preset:
-        endpoint: "Featherless"
-        model: "moonshotai/Kimi-K2.6"
-      mcpServers:
-        - "notethreads"
-
-    - name: "featherless-kimi-k2-7-code"
-      label: "Kimi K2.7 Code (Featherless)"
-      iconURL: "moonshot"
-      description: "Tuned for writing and fixing code"
-      preset:
-        endpoint: "Featherless"
-        model: "moonshotai/Kimi-K2.7-Code"
+        endpoint: "google"
+        model: "gemini-4-neon"
+        maxContextTokens: 1048576
       mcpServers:
         - "notethreads"
