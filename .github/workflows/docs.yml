@@ -40,5 +40,5 @@ jobs:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         uses: lycheeverse/lychee-action@v2
         with:
-          args: --no-progress --max-retries 3 --accept 200,206,429 --exclude "^https://omicsbase\.utu\.fi/(c|d|login)" "docs/_site/**/*.html"
+          args: --no-progress --max-retries 3 --accept 200,206,429 --exclude-loopback --exclude "^https://omicsbase\.utu\.fi/(c|d|login)" "docs/_site/**/*.html"
           fail: true
