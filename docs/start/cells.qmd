@@ -122,6 +122,26 @@ A cell that failed shows no line either.
 
 The Bioconductor books (OMA, OSCA, OSTA, the two OSCA parts, scrapbook, rnaseqGene, MOFA2) are their Bioconductor 3.24 release editions; the others are the versions on their own websites. Package help pages and vignettes do not count as "the book".
 
+## The "Papers" line {#papers}
+
+When the agent reports a finding, it searches Europe PMC (PubMed, PubMed Central and preprint servers) for papers on the same finding and says how each one compares. A reply that cites a paper by its DOI or PMID gets one small grey line at the bottom.
+
+### Papers · Dai J et al. 2026 {#papers-found}
+
+These papers were returned by a literature search in this note. Click one to open it. "(preprint)" marks a paper that has not been peer reviewed.
+
+::: {.callout-important}
+## What the line does not mean
+
+The line says that the paper exists and that a search in this note found it. It does **not** check that the paper supports what the reply says. The agent reads only the abstracts, so read the paper before you rely on it.
+:::
+
+### Not found in this note's searches {#papers-not-found}
+
+The reply cites a DOI or PMID that no search in this note returned. The agent may have cited it from memory: the paper may not exist, or may not say what the reply claims. Check it yourself, or ask the agent to search for it.
+
+The search queries go to EMBL-EBI, which runs Europe PMC. They contain the words of the finding, such as a taxon and a condition, not your files.
+
 ## Next steps
 
 - [Your first note](first-note.qmd)
