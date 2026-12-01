@@ -1,6 +1,7 @@
 """Literature searches for a note are logged there, and a reply's citations are checked against them."""
 import asyncio
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -47,6 +48,8 @@ class LiteratureTests(unittest.TestCase):
         self.patches = [
             patch.object(server, "PROJECTS_DIR", self.temp.name),
             patch.object(server, "INTERNAL_SECRET", "test-secret"),
+            # The project-route middleware reads the secret from the environment.
+            patch.dict(os.environ, {"OMICSBASE_ENGINE_SECRET": "test-secret"}),
             patch.object(literature, "_fetch", side_effect=fetch),
         ]
         for item in self.patches:
