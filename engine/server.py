@@ -27,6 +27,7 @@ from engine.kernel.note_kernel import (
 )
 from engine.knowledge.book_refs import log_lookups
 from engine.knowledge.search import search_bioc_knowledge
+from engine import literature
 from engine import note_pods, note_workers
 
 PROJECTS_DIR = os.environ.get("PROJECTS_DIR", "/app/projects")
@@ -90,7 +91,16 @@ mcp = MCPServer(
         "- After an error: read it, look up the function with r_help, fix and re-run\n"
         "  once. If it fails again, stop and explain.\n"
         "- Do the step the user asked for, show the result, then stop and suggest the\n"
-        "  next step rather than doing it."
+        "  next step rather than doing it.\n\n"
+        "Comparing a result with the literature:\n"
+        "- When you report a finding (a difference, an association, a pattern), call\n"
+        "  search_literature once with the finding: the taxon or feature, the direction,\n"
+        "  the condition, the sample type and the organism.\n"
+        "- Cite only papers search_literature returned, each with its DOI or PMID. Never\n"
+        "  cite a paper from memory.\n"
+        "- For each paper, say whether it agrees, disagrees, or differs in design\n"
+        "  (population, sample type, method), and that you read the abstract only.\n"
+        "- If nothing relevant comes back, say so."
     ),
 )
 
@@ -246,6 +256,46 @@ def _log_knowledge_lookups(thread_id, result):
     except Exception:
         pass
 
+
+
+@mcp.tool(
+    name="search_literature",
+    description=(
+        "Search published papers and preprints (Europe PMC: PubMed, PubMed Central and preprint servers) "
+        "to compare a result with the literature. Query with the finding: the taxon or feature, the "
+        "direction, the condition, the sample type and the organism. Returns title, authors, journal, "
+        "year, DOI or PMID and the start of each abstract. Cite only papers this tool returned, each "
+        "with its DOI or PMID."
+    )
+)
+async def search_literature(query: str, limit: int = 5, thread_id: str = "") -> str:
+    """Europe PMC search for a note. 'thread_id' is the note the search is made for; its
+    searches are logged there, and a reply's citations are checked against that log."""
+    return await asyncio.to_thread(_search_literature, query, limit, thread_id)
+
+
+def _search_literature(query, limit, thread_id):
+    query = " ".join(str(query or "").split())
+    if not query:
+        return "Give the finding to compare with the literature as the query."
+    try:
+        limit = max(1, min(int(limit), literature.MAX_LIMIT))
+    except (TypeError, ValueError):
+        limit = literature.DEFAULT_LIMIT
+    note_dir = _note_dir(str(thread_id)) if thread_id and _NOTE_ID.match(str(thread_id)) else None
+    papers = literature.cached(note_dir, query, limit) if note_dir else None
+    if papers is None:
+        try:
+            papers = literature.search_europepmc(query, limit)
+        except Exception as exc:
+            logger.warning("Literature search failed: %s", exc)
+            return literature.unavailable(query, type(exc).__name__)
+        if note_dir:
+            try:
+                literature.log_search(note_dir, query, limit, papers)
+            except OSError:
+                pass
+    return literature.to_markdown(query, papers)
 
 R_LIBRARY_DIRS = ("/usr/local/lib/R/site-library", "/usr/local/lib/R/library")
 _help_index_cache = None
@@ -760,6 +810,26 @@ async def handle_knowledge_search(request: Request):
     return JSONResponse(res)
 
 app.add_route("/api/knowledge/search", handle_knowledge_search, methods=["GET"])
+
+
+async def handle_check_citations(request: Request):
+    """Split the DOIs, PMIDs and PMCIDs in a reply into papers this note's literature
+    searches returned and the rest: {"text": "..."} -> {"matched": [...], "unmatched": [...]}."""
+    if not _internal_caller(request):
+        return JSONResponse({"success": False, "error": "Unauthorized"}, status_code=401)
+    thread_id = request.path_params["project_id"]
+    if not _NOTE_ID.match(thread_id):
+        return JSONResponse({"success": False, "error": "Invalid note id"}, status_code=400)
+    try:
+        body = await request.json()
+        text = str(body.get("text", ""))
+    except Exception:
+        return JSONResponse({"success": False, "error": "Invalid JSON body"}, status_code=400)
+    result = await asyncio.to_thread(literature.check_citations, _note_dir(thread_id), text)
+    return JSONResponse({"success": True, **result})
+
+
+app.add_route("/api/projects/{project_id}/citations", handle_check_citations, methods=["POST"])
 
 # Endpoint for Quarto compilation
 async def handle_quarto_render(request: Request):
