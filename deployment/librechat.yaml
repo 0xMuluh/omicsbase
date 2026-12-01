@@ -436,6 +436,8 @@ modelSpecs:
 
     - name: "nemotron-3-ultra-free"
       label: "Nemotron 3 Ultra (Free)"
+
+      webSearch: true
       iconURL: "openrouter"
       description: "Default for Google sign-in; free, daily limits apply"
       preset:
@@ -446,7 +448,6 @@ modelSpecs:
 
     - name: "gemini-4-neon"
       label: "Gemini 4 Neon"
-
       webSearch: true
       iconURL: "google"
       description: "Google Gemini 4 Neon, 1M context"
