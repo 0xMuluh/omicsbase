@@ -13,6 +13,7 @@ balance:
   refillAmount: 5000000
 
 interface:
+  webSearch: true
   appTitle: "OmicsBase"
   modelSelect: true
   customFooter: "OmicsBase | University of Turku | [Support](mailto:gtmulu@utu.fi)"
@@ -408,12 +409,21 @@ endpoints:
       titleModel: "nvidia/nemotron-3.5-lightning:free"
       modelDisplayLabel: "Kilo (free)"
 
+# Web search in notes: Tavily searches and reads the pages it finds (one key, TAVILY_API_KEY
+# in .env). Papers come from the notes engine's search_literature (Europe PMC) instead.
+webSearch:
+  searchProvider: "tavily"
+  scraperProvider: "tavily"
+  rerankerType: "none"
+  tavilyApiKey: "${TAVILY_API_KEY}"
+
 modelSpecs:
   enforce: false
   prioritize: true
   list:
     - name: "gpt-6-luna-openai"
       label: "GPT-6 Luna"
+      webSearch: true
       iconURL: "openai"
       description: "Default for University of Turku sign-in"
       default: true
@@ -436,6 +446,8 @@ modelSpecs:
 
     - name: "gemini-4-neon"
       label: "Gemini 4 Neon"
+
+      webSearch: true
       iconURL: "google"
       description: "Google Gemini 4 Neon, 1M context"
       preset:

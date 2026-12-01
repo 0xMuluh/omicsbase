@@ -46,6 +46,8 @@ In Reports the agent works in your files directly, so whatever it opens, runs or
 
 When a model comes through OpenRouter, OpenRouter passes each request to the company that runs the model. Each provider's terms decide how long it keeps what it receives and whether it trains on it. See [Choose a model](models.qmd).
 
+Two search services receive the words the agent searches for, such as a taxon and a condition, never your files: literature searches go to Europe PMC, run by EMBL-EBI, and web searches go to Tavily, which also fetches the public pages it finds.
+
 Code and public data are fine to send. Personal data, such as patient records, should go only to a provider your organisation has approved for it.
 
 ## Which R and Bioconductor versions does it use? {#versions}
