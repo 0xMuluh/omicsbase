@@ -7,13 +7,17 @@ a reply counts as found only when a search in the same note returned that paper.
 import html
 import json
 import re
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 EUROPE_PMC_SEARCH = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 USER_AGENT = "OmicsBase literature search (https://omicsbase.utu.fi)"
-TIMEOUT_SECONDS = 20
+# Europe PMC sometimes takes 30-45 s to answer, and now and then returns 503; one retry covers both.
+TIMEOUT_SECONDS = 60
+RETRY_DELAY_SECONDS = 2
 DEFAULT_LIMIT = 5
 MAX_LIMIT = 10
 ABSTRACT_CHARS = 600
@@ -36,6 +40,20 @@ def _fetch(url):
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
         return json.load(response)
+
+
+def _fetch_with_retry(url):
+    """One more try after a timeout, a lost connection or a server error (5xx); never after 4xx."""
+    for attempt in (1, 2):
+        try:
+            return _fetch(url)
+        except urllib.error.HTTPError as exc:
+            if exc.code < 500 or attempt == 2:
+                raise
+        except (TimeoutError, urllib.error.URLError, ConnectionError):
+            if attempt == 2:
+                raise
+        time.sleep(RETRY_DELAY_SECONDS)
 
 
 def _text(value):
@@ -73,7 +91,7 @@ def _paper(record):
 def search_europepmc(query, limit=DEFAULT_LIMIT):
     """The most relevant papers and preprints for a query, at most `limit`."""
     params = {"query": query, "format": "json", "resultType": "core", "pageSize": str(limit)}
-    data = _fetch(f"{EUROPE_PMC_SEARCH}?{urllib.parse.urlencode(params)}")
+    data = _fetch_with_retry(f"{EUROPE_PMC_SEARCH}?{urllib.parse.urlencode(params)}")
     return [_paper(record) for record in ((data.get("resultList") or {}).get("result") or [])][:limit]
 
 

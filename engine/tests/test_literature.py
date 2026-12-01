@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+import urllib.error
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
@@ -51,6 +52,7 @@ class LiteratureTests(unittest.TestCase):
             # The project-route middleware reads the secret from the environment.
             patch.dict(os.environ, {"OMICSBASE_ENGINE_SECRET": "test-secret"}),
             patch.object(literature, "_fetch", side_effect=fetch),
+            patch.object(literature, "RETRY_DELAY_SECONDS", 0),
         ]
         for item in self.patches:
             item.start()
@@ -97,6 +99,26 @@ class LiteratureTests(unittest.TestCase):
         with patch.object(literature, "_fetch", side_effect=TimeoutError("timed out")):
             text = self.search(thread_id="note-1")
         self.assertIn("do not cite papers from memory", text)
+        self.assertFalse(self.log.exists())
+
+    def test_a_timeout_or_server_error_is_tried_once_more(self):
+        busy = urllib.error.HTTPError("https://www.ebi.ac.uk", 503, "Service Unavailable", {}, None)
+        for first in (TimeoutError("timed out"), busy, urllib.error.URLError("reset")):
+            with patch.object(literature, "_fetch", side_effect=[first, RESPONSE]) as fetch:
+                self.assertEqual(len(literature.search_europepmc("Akkermansia", 5)), 2)
+                self.assertEqual(fetch.call_count, 2)
+
+    def test_a_client_error_is_not_retried(self):
+        bad = urllib.error.HTTPError("https://www.ebi.ac.uk", 400, "Bad Request", {}, None)
+        with patch.object(literature, "_fetch", side_effect=bad) as fetch:
+            with self.assertRaises(urllib.error.HTTPError):
+                literature.search_europepmc("Akkermansia", 5)
+            self.assertEqual(fetch.call_count, 1)
+
+    def test_two_failures_say_the_search_is_unavailable(self):
+        with patch.object(literature, "_fetch", side_effect=TimeoutError("timed out")) as fetch:
+            self.assertIn("unavailable right now", self.search(thread_id="note-1"))
+            self.assertEqual(fetch.call_count, 2)
         self.assertFalse(self.log.exists())
 
     def test_no_results_tells_the_agent_not_to_cite_from_memory(self):

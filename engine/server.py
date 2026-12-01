@@ -100,7 +100,10 @@ mcp = MCPServer(
         "  cite a paper from memory.\n"
         "- For each paper, say whether it agrees, disagrees, or differs in design\n"
         "  (population, sample type, method), and that you read the abstract only.\n"
-        "- If nothing relevant comes back, say so."
+        "- If nothing relevant comes back, say so.\n"
+        "- For anything else from the web (package pages, documentation, news), use web\n"
+        "  search when it is on, and prefer bioconductor.org's current release pages over\n"
+        "  older copies on mirrors."
     ),
 )
 
