@@ -434,15 +434,14 @@ modelSpecs:
       mcpServers:
         - "notethreads"
 
-    - name: "nemotron-3-ultra-free"
-      label: "Nemotron 3 Ultra (Free)"
-
+    - name: "deepseek-v4-1-flash"
+      label: "DeepSeek V4.1 Flash"
       webSearch: true
       iconURL: "openrouter"
-      description: "Default for Google sign-in; free, daily limits apply"
+      description: "Default for Google sign-in; DeepSeek V4.1 Flash, 1M context"
       preset:
         endpoint: "OpenRouter"
-        model: "nvidia/nemotron-3-ultra-550b-a55b:free"
+        model: "deepseek/deepseek-v4.1-flash-1017"
       mcpServers:
         - "notethreads"
 
