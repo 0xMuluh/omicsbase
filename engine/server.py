@@ -56,6 +56,15 @@ mcp = MCPServer(
         "- To find example data, call list_datasets. Use real datasets only.\n\n"
         "When you run code (execute_r_cell):\n"
         "- One step per cell, a few lines.\n"
+        "- With a cell that analyses data, pass choices: a short paragraph in plain words\n"
+        "  on the analysis choices the code makes and what each means for the result.\n"
+        "  Cover what applies: the test or model, the transformation or normalisation,\n"
+        "  what is filtered or left out, the multiple-testing correction, thresholds.\n"
+        "  Name code as inline code, e.g. `exact = FALSE`. After a choice the books\n"
+        "  describe, link the section you read: [OMA › Differential abundance](its Book\n"
+        "  page address from search_bioc_books). Link only sections search_bioc_books\n"
+        "  returned in this note. Leave choices empty for a cell that only loads,\n"
+        "  inspects or plots data.\n"
         "- Only use objects created by earlier successful cells in this note. If unsure,\n"
         "  check with ls() first.\n"
         "- Inspect before you transform: class(), dim(), names(colData()), assayNames(),\n"
@@ -115,13 +124,17 @@ mcp = MCPServer(
         "Only reference objects already created in earlier successful cells (or verify with ls()). "
         "Plot with the ecosystem's functions (miaViz, scater, ggspavis) before reaching for ggplot2. "
         "Pass 'cell_id' when editing or re-running a cell to update it in place instead of appending a new cell. "
+        "Pass 'choices' with a cell that analyses data: the analysis choices the code makes and what each "
+        "means for the result, in a short plain paragraph with links to the book sections behind them. "
+        "The user reads it under the cell's Explain. "
         "Do not install packages; suggest an installed alternative if a package is unavailable."
     )
 )
-async def execute_r_cell(code: str, thread_id: str = "default", cell_id: str = None) -> str:
+async def execute_r_cell(code: str, thread_id: str = "default", cell_id: str = None,
+                         choices: str = "") -> str:
     """Run R without blocking the ASGI loop. OmicsBase answers this tool itself (it saves the
-    cell and runs it through /api/execute, so the engine never calls back); this serves other
-    MCP clients, which keep no cells, so cell_id is not used here."""
+    cell with its choices and runs it through /api/execute, so the engine never calls back); this
+    serves other MCP clients, which keep no cells, so cell_id and choices are not used here."""
     return await asyncio.to_thread(_execute_agent_cell, code, thread_id)
 
 
