@@ -34,7 +34,7 @@ The models at the top of the list depend on how you [signed in](first-note.qmd#s
 | You signed in with | Models | Selected at first |
 | --- | --- | --- |
 | A University of Turku account | **GPT-6 Luna**, **Claude Sonnet 5.5**, **Gemini 4 Hydrogen** | GPT-6 Luna |
-| Another Haka or eduGAIN organisation, or Google | **Nemotron 3 Ultra (Free)** | Nemotron 3 Ultra (Free) |
+| Another Haka or eduGAIN organisation, or Google | **DeepSeek V4.1 Flash** | DeepSeek V4.1 Flash |
 
 Everyone can also use models with [their own key](#add-a-key) from Anthropic, OpenAI, Google or OpenRouter.
 
@@ -45,7 +45,6 @@ The list changes as new models come out. The name of a model or of its group tel
 | Name | Means |
 | --- | --- |
 | No label, such as **GPT-6 Luna** | OmicsBase pays. The cost comes out of your [credits](#credits). |
-| Ends with **(Free)** | The model runs on a provider's free plan. The provider may limit how much you can use it. |
 | A group ending with **(own key)**, such as **Anthropic (own key)** | You pay through your account at that provider. It uses none of your OmicsBase credits. You need to [add your key](#add-a-key) first. |
 
 ## Which model to choose {#choose}
