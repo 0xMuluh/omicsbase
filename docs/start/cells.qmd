@@ -122,6 +122,35 @@ A cell that failed shows no line either.
 
 The Bioconductor books (OMA, OSCA, OSTA, the two OSCA parts, scrapbook, rnaseqGene, MOFA2) are their Bioconductor 3.24 release editions; the others are the versions on their own websites. Package help pages and vignettes do not count as "the book".
 
+## Explain {#explain}
+
+A cell that shows a book line ("From the book" or "Not in the books") also has **Explain** at the end of it. Click it to list the analysis decisions the cell makes, each with the code lines that make it.
+
+<!-- screenshot: cell-explain — a finished R cell with the Explain table open under the book line; highlight the "What to check" column -->
+
+| Column | What it shows |
+|---|---|
+| Decision | What the code does, such as "Wilcoxon test per genus" or "CLR transform with pseudocount 1" |
+| Code | The line or lines, and the functions called there |
+| Books | The book sections that use those functions, from the cell's book line |
+| What to check | The assumption to check or the alternative to consider |
+
+The decisions cover the test or model, transformations, filtering, rarefaction, covariates, multiple-testing correction, thresholds and the data used. Loading, accessors and plots are left out.
+
+A separate model, Claude Sonnet 5.5, writes the list from the cell's code and output only, whichever model the note uses. It does not see the agent's messages, so it reports what the code does, not why the agent chose it. OmicsBase then checks each row: a row whose lines do not call the functions it names is left out, and the table says how many were. The first click makes one model call on your balance; after that the list is stored with the run, and anyone who can open the note sees it. Running the cell again starts without one.
+
+### No multiple-testing correction found {#explain-multiple-testing}
+
+This row, marked with a warning sign, comes from OmicsBase's own check, not from the model. It appears when the cell gets several p-values (a test on two or more lines, or a test or model fit inside a loop or an `apply` call) and adjusts none of them. A call such as `p.adjust()`, an adjusted-p column such as `padj` or `FDR` in the code or output, or a method that adjusts by itself (such as `ancombc2()`, `maaslin3()` or DESeq2's `results()`) counts as a correction.
+
+The check reads the code, so it can miss tests hidden in a function the cell defines, and it cannot tell whether a correction is needed. Several p-values from one pre-planned comparison may not need one.
+
+::: {.callout-important}
+## What Explain does not do
+
+Explain says where the decisions are. It does not say whether they are right for your data: that is your judgement.
+:::
+
 ## The "Papers" line {#papers}
 
 When the agent reports a finding, it searches Europe PMC (PubMed, PubMed Central and preprint servers) for papers on the same finding and says how each one compares. A reply that cites a paper by its DOI or PMID gets one small grey line at the bottom.
