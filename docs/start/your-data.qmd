@@ -7,6 +7,10 @@ A note can work on files you upload or on public data that OmicsBase loads for y
 
 ## Upload a file to a note {#upload}
 
+::: {.callout-important}
+Upload only public or anonymised data. Personal data, such as health records or anything that identifies a person, is not allowed: notes run on CSC's LUMI-K platform, which does not allow it, and what R prints from your files goes to the model provider. See [What is sent to the model provider?](faq.qmd#what-leaves-the-server)
+:::
+
 1. Open the note you want to use, or start one with **New note** in the sidebar.
 2. Click the **+** button in the message box. Its name is **Attach and tools**.
    A list opens. The upload choices are at the top, under **Attach**.

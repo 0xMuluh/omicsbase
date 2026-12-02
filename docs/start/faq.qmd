@@ -25,7 +25,7 @@ Read the code and check the results, as you would with any analysis.
 
 ## Where does my code run? {#where-code-runs}
 
-On OmicsBase's servers at CSC in Finland. Each note has its own R session and folder.
+On OmicsBase's servers at CSC in Finland. The R session of each note runs on CSC's LUMI-K platform, in its own folder.
 
 You can also [run OmicsBase on your own computer](../self-host/install.qmd). Then notes run there.
 
@@ -48,7 +48,7 @@ When a model comes through OpenRouter, OpenRouter passes each request to the com
 
 Two search services receive the words the agent searches for, such as a taxon and a condition, never your files: literature searches go to Europe PMC, run by EMBL-EBI, and web searches go to Tavily, which also fetches the public pages it finds.
 
-Code and public data are fine to send. Personal data, such as patient records, should go only to a provider your organisation has approved for it.
+Code and public data are fine to send. Do not put personal data in notes, such as patient records, health data or anything that identifies a person. Notes run on CSC's LUMI-K platform, which does not allow personal data.
 
 ## Which R and Bioconductor versions does it use? {#versions}
 
