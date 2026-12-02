@@ -124,32 +124,15 @@ The Bioconductor books (OMA, OSCA, OSTA, the two OSCA parts, scrapbook, rnaseqGe
 
 ## Explain {#explain}
 
-A cell that shows a book line ("From the book" or "Not in the books") also has **Explain** at the end of it. Click it to list the analysis decisions the cell makes, each with the code lines that make it.
+When the agent runs a cell that analyses data, it also writes down the analysis choices the code makes and what each means for the result: the test or model, the transformation, what is filtered or left out, the multiple-testing correction and any thresholds. Click **Explain** under the cell's output, at the end of its book line, to read them. Each number in brackets is a book section the agent read while writing the code: point at it to see which section, click it to open it. Whether each choice suits your data is for you to judge.
 
-<!-- screenshot: cell-explain — a finished R cell with the Explain table open under the book line; highlight the "What to check" column -->
+<!-- screenshot: cell-explain — a finished R cell with Explain open under the book line, pointer on a [1] showing its book section -->
 
-| Column | What it shows |
-|---|---|
-| Decision | What the code does, such as "Wilcoxon test per genus" or "CLR transform with pseudocount 1" |
-| Code | The line or lines, and the functions called there |
-| Books | The book sections that use those functions, from the cell's book line |
-| What to check | The assumption to check or the alternative to consider |
+Explain belongs to the code it describes. Running the same code again keeps it; a cell you edit yourself has none until the agent runs it. Anyone who can open the note sees it.
 
-The decisions cover the test or model, transformations, filtering, rarefaction, covariates, multiple-testing correction, thresholds and the data used. Loading, accessors and plots are left out.
+### Multiple testing {#explain-multiple-testing}
 
-A separate model, Claude Sonnet 5.5, writes the list from the cell's code and output only, whichever model the note uses. It does not see the agent's messages, so it reports what the code does, not why the agent chose it. OmicsBase then checks each row: a row whose lines do not call the functions it names is left out, and the table says how many were. The first click makes one model call on your balance; after that the list is stored with the run, and anyone who can open the note sees it. Running the cell again starts without one.
-
-### No multiple-testing correction found {#explain-multiple-testing}
-
-This row, marked with a warning sign, comes from OmicsBase's own check, not from the model. It appears when the cell gets several p-values (a test on two or more lines, or a test or model fit inside a loop or an `apply` call) and adjusts none of them. A call such as `p.adjust()`, an adjusted-p column such as `padj` or `FDR` in the code or output, or a method that adjusts by itself (such as `ancombc2()`, `maaslin3()` or DESeq2's `results()`) counts as a correction.
-
-The check reads the code, so it can miss tests hidden in a function the cell defines, and it cannot tell whether a correction is needed. Several p-values from one pre-planned comparison may not need one.
-
-::: {.callout-important}
-## What Explain does not do
-
-Explain says where the decisions are. It does not say whether they are right for your data: that is your judgement.
-:::
+When a cell gives several p-values (a test on two or more lines, or a test or model fit inside a loop or an `apply` call) and adjusts none of them, OmicsBase tells the agent with the cell's result. The agent then adjusts them and runs the cell again, or says in its reply why no correction is needed. A call such as `p.adjust()`, an adjusted-p column such as `padj` or `FDR`, or a method that adjusts by itself (such as `ancombc2()`, `maaslin3()` or DESeq2's `results()`) counts as a correction. The check reads the code, so it can miss tests inside a function the cell defines.
 
 ## The "Papers" line {#papers}
 
