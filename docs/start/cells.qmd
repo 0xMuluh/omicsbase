@@ -136,7 +136,7 @@ When a cell gives several p-values (a test on two or more lines, or a test or mo
 
 ### Check {#explain-check}
 
-After a cell that analyses data, the agent starts a second agent that reads the cell before the reply. It checks whether a mia or Bioconductor function does what the code does by hand, whether the method suits the data, whether several p-values are adjusted, and whether the output supports what the agent reports. If all is well you see nothing. If not, the agent runs the cell again with the corrected code and says why in one line. The check reads code and output; it does not prove a result right.
+After a cell that analyses data, the agent starts a second agent that reads the cell before the reply. It checks whether a mia or Bioconductor function does what the code does by hand, whether the method suits the data, whether several p-values are adjusted, and whether the output supports what the agent reports. It corrects only errors that change a result or what it means; plot looks and style are left as they are. If all is well you see nothing. If not, the agent runs the cell again once with the corrected code and says why in one line. The check reads code and output; it does not prove a result right.
 
 ## The "Papers" line {#papers}
 
