@@ -134,6 +134,10 @@ Explain belongs to the code it describes. Running the same code again keeps it; 
 
 When a cell gives several p-values (a test on two or more lines, or a test or model fit inside a loop or an `apply` call) and adjusts none of them, OmicsBase tells the agent with the cell's result. The agent then adjusts them and runs the cell again, or says in its reply why no correction is needed. A call such as `p.adjust()`, an adjusted-p column such as `padj` or `FDR`, or a method that adjusts by itself (such as `ancombc2()`, `maaslin3()` or DESeq2's `results()`) counts as a correction. The check reads the code, so it can miss tests inside a function the cell defines.
 
+### Check {#explain-check}
+
+After a cell that analyses data, the agent starts a second agent that reads the cell before the reply. It checks whether a mia or Bioconductor function does what the code does by hand, whether the method suits the data, whether several p-values are adjusted, and whether the output supports what the agent reports. If all is well you see nothing. If not, the agent runs the cell again with the corrected code and says why in one line. The check reads code and output; it does not prove a result right.
+
 ## The "Papers" line {#papers}
 
 When the agent reports a finding, it searches Europe PMC (PubMed, PubMed Central and preprint servers) for papers on the same finding and says how each one compares. A reply that cites a paper by its DOI or PMID gets one small grey line at the bottom.

@@ -124,7 +124,7 @@ mcpServers:
 
 endpoints:
   agents:
-    # Each tool call uses two graph steps; 24 allows about 11 calls per turn (lookups included).
+    # Each tool call uses two graph steps; 40 allows about 19 calls per turn (lookups and the cell check included).
     recursionLimit: 40
     maxRecursionLimit: 50
   custom:
