@@ -2,7 +2,7 @@
 # ghcr.io/0xmuluh/omicsbase-reports:<tag>-sif, so a project's first Reports launch on Roihu
 # downloads one file (deployment/roihu/pull_image.sbatch) instead of converting the image.
 # reports-image.yml calls it after each push; run it by hand for an earlier image:
-#   gh workflow run reports-sif.yml -f tag=v1.46.0-roihu9
+#   gh workflow run reports-sif.yml -f tag=v1.48.0-roihu10
 name: Reports SIF
 
 on:
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Image tag already on ghcr.io, such as v1.46.0-roihu9
+        description: Image tag already on ghcr.io, such as v1.48.0-roihu10
         required: true
 
 permissions:
