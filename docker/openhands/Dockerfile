@@ -26,15 +26,15 @@ RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
 # (patch_entrypoint.py); PATH keeps /opt/venv first for everything else.
 RUN /usr/bin/python3 -m venv /opt/agent-venv \
     && /opt/agent-venv/bin/pip install --no-cache-dir \
-    openhands-agent-server==1.64.1 \
-    openhands-tools==1.64.1 \
-    openhands-automation==1.36.0 \
+    openhands-agent-server==1.66.0 \
+    openhands-tools==1.66.0 \
+    openhands-automation==1.38.0 \
     fastapi uvicorn httpx pyjwt PyYAML \
     && printf '#!/usr/bin/env bash\nexec /opt/agent-venv/bin/python -m openhands.agent_server "$@"\n' > /usr/local/bin/openhands-agent-server \
     && chmod +x /usr/local/bin/openhands-agent-server
 
 # 3. Pull in Agent Canvas assets and static server scripts from upstream image
-COPY --from=ghcr.io/openhands/agent-canvas:1.46.0 /opt/agent-canvas /opt/agent-canvas
+COPY --from=ghcr.io/openhands/agent-canvas:1.48.0 /opt/agent-canvas /opt/agent-canvas
 
 # 4. Copy our customized frontend build, gateway, and entrypoint
 COPY frontend/ /opt/agent-canvas/frontend/
