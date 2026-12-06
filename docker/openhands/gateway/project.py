@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from gateway.auth import require_user
-from gateway.core import PROJECTS_ROOT, PROJECT_ID, ROIHU
+from gateway.core import PROJECTS_ROOT, PROJECT_ID, ROIHU, require_session_report
 
 router = APIRouter(tags=["project"])
 
@@ -18,6 +18,7 @@ def _report_dir(project_id: str, user_id) -> Path:
     """On Roihu a report is PROJECTS_ROOT/<id>; with several users, PROJECTS_ROOT/users/<user>/<id>."""
     if not PROJECT_ID.match(project_id):
         raise HTTPException(status_code=400, detail="Invalid project id")
+    require_session_report(project_id)
     return PROJECTS_ROOT / project_id if ROIHU else PROJECTS_ROOT / "users" / str(user_id) / project_id
 
 

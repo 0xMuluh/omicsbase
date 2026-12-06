@@ -206,6 +206,12 @@ def create_route(user, hours, meta=None, session_key=None, link=None):
     }
 
 
+def _has_machine(user):
+    """Whether the user already has a machine of their own attached or linked. Roihu jobs do
+    not count: each report can have a job of its own."""
+    return any(r["meta"].get("kind") in ("attached", "linked") for r in user_routes(user))
+
+
 def _owned(routes, job, user):
     r = routes.get(job)
     if r is None or not _live(r) or (user is not None and r["user"] != str(user)):
@@ -339,7 +345,7 @@ def create_pairing(user):
 
 def claim_pairing(code, name):
     """Use a pairing code: a route with no expiry for the code's user, named after the
-    machine. None for an unknown or expired code; "busy" when the user already has a session."""
+    machine. None for an unknown or expired code; "busy" when the user already has a machine."""
     key = _pairing_key(code)
     with LOCK:
         pairings = _load(PAIRINGS, {})
@@ -347,7 +353,7 @@ def claim_pairing(code, name):
         _save(PAIRINGS, {k: p for k, p in pairings.items() if p["expires"] >= time.time()})
     if pairing is None or pairing["expires"] < time.time():
         return None
-    if user_routes(pairing["user"]):
+    if _has_machine(pairing["user"]):
         return "busy"
     clean = "".join(c for c in str(name or "") if c.isprintable()).strip()[:64]
     route = create_route(pairing["user"], None, {"kind": "attached", "name": clean or "Your computer"})
@@ -396,11 +402,11 @@ def _stop_link(job):
 
 def link_machine(user, pairing):
     """A route to the user's machine from its pairing string. None for a string that is not
-    one; "busy" when the user already has a session."""
+    one; "busy" when the user already has a machine."""
     link = parse_pairing(pairing)
     if link is None:
         return None
-    if user_routes(user):
+    if _has_machine(user):
         return "busy"
     route = create_route(user, None, {"kind": "linked", "name": link["address"]},
                          session_key=link.pop("sessionKey"), link=link)
@@ -546,7 +552,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             except RuntimeError as e:
                 return self._reply(503, {"error": str(e)})
             if route == "busy":
-                return self._reply(409, {"error": "a Reports session is already running"})
+                return self._reply(409, {"error": "a machine of this user is already attached"})
             return self._reply(201, route) if route else self._reply(400, {"error": "not a pairing string"})
         if parts == ["pairings", "claim"]:
             try:
@@ -554,7 +560,7 @@ class AdminHandler(BaseHTTPRequestHandler):
             except RuntimeError as e:
                 return self._reply(503, {"error": str(e)})
             if route == "busy":
-                return self._reply(409, {"error": "a Reports session is already running"})
+                return self._reply(409, {"error": "a machine of this user is already attached"})
             return self._reply(201, route) if route else self._reply(404)
         if len(parts) == 3 and parts[0] == "users" and parts[2] == "sign-out":
             sign_out(parts[1])

@@ -21,6 +21,18 @@ ASSETS_DIR = Path(__file__).parent / "assets"
 ROIHU = os.environ.get("OMICSBASE_GATEWAY_MODE") == "roihu"
 # OmicsBase report (project) ids are MongoDB object ids.
 PROJECT_ID = re.compile(r"^[a-f0-9]{24}$")
+# A Roihu session started for one report serves only that report; its folder is the only one
+# mounted. Empty for a session that serves every report.
+SESSION_REPORT = os.environ.get("OMICSBASE_REPORT", "")
+
+
+def require_session_report(project_id) -> None:
+    """Refuse a report this session does not serve, rather than make an empty folder for it."""
+    if SESSION_REPORT and str(project_id) != SESSION_REPORT:
+        raise HTTPException(
+            status_code=409,
+            detail="This report runs in a session of its own. Open it from its own Workspace.",
+        )
 
 # Normalize Google/Gemini API key environment variables for ACP agents & LiteLLM
 if os.environ.get("GOOGLE_KEY"):
