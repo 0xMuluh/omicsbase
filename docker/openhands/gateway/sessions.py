@@ -50,10 +50,10 @@ ACP_ENGINES = {
         "model": "anthropic/claude-opus-5-5",
         "secrets": {"ANTHROPIC_API_KEY": ["ANTHROPIC_API_KEY"]},
     },
-    # OpenCode runs on OpenRouter models with the OmicsBase OpenRouter key.
+    # OpenCode runs on OpenCode's own free models, which need no key; no paid key is passed to it.
     "opencode": {
-        "model": "openrouter/moonshotai/kimi-k2.7-code",
-        "secrets": {"OPENROUTER_API_KEY": ["OPENROUTER_API_KEY", "OPENROUTER_KEY"]},
+        "model": "opencode/deepseek-v4.1-flash-free",
+        "secrets": {},
     },
 }
 

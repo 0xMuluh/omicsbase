@@ -80,7 +80,7 @@ Add your key first, then choose the agent.
    | **Claude Code**, **Pi** | **Secrets** → add a secret | `ANTHROPIC_API_KEY` |
    | **Codex Agent** | **Secrets** → add a secret | `OPENAI_API_KEY` |
    | **Gemini CLI** | **Secrets** → add a secret | `GEMINI_API_KEY` |
-   | **OpenCode** | **Secrets** → add a secret | `OPENROUTER_API_KEY` |
+   | **OpenCode** | Nothing: it uses OpenCode's free models, chosen in the model menu below the message box | none |
    | **Default OpenHands** | **LLM** → **Add LLM Profile**: the provider, the model and the key | |
 
    Type the secret's name exactly as shown. Your keys stay in your Reports folder on Roihu.
