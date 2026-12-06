@@ -61,6 +61,10 @@ export APPTAINERENV_OMICSBASE_GATEWAY_PORT=$(freeport)
 export APPTAINERENV_VSCODE_PORT=$APPTAINERENV_OMICSBASE_GATEWAY_PORT
 export APPTAINERENV_OH_ENABLE_VSCODE=false
 export APPTAINERENV_AGENT_CANVAS_BASE_PATH=/
+# Since OpenHands 1.49 the loopback listener refuses requests whose Host, or a POST's Origin, is
+# neither loopback nor listed here (a DNS-rebinding guard). Browsers reach the job through
+# openhands.omicsbase.utu.fi, called from omicsbase.utu.fi.
+export APPTAINERENV_OH_ALLOWED_HOSTS=${REPORTS_ALLOWED_HOSTS:-openhands.omicsbase.utu.fi,omicsbase.utu.fi}
 export APPTAINERENV_XDG_CONFIG_HOME=/home/openhands/.config
 # No product analytics to OpenHands from users' sessions (page, automation, agent server).
 export APPTAINERENV_AGENT_CANVAS_DISABLE_TELEMETRY=1
