@@ -28,12 +28,14 @@ RUN /usr/bin/python3 -m venv /opt/agent-venv \
     && /opt/agent-venv/bin/pip install --no-cache-dir \
     openhands-agent-server==1.66.0 \
     openhands-tools==1.66.0 \
-    openhands-automation==1.38.0 \
+    openhands-automation==1.39.0 \
     fastapi uvicorn httpx pyjwt PyYAML \
     && printf '#!/usr/bin/env bash\nexec /opt/agent-venv/bin/python -m openhands.agent_server "$@"\n' > /usr/local/bin/openhands-agent-server \
     && chmod +x /usr/local/bin/openhands-agent-server
 
-# 3. Pull in Agent Canvas assets and static server scripts from upstream image
+# 3. Pull in Agent Canvas assets and static server scripts from upstream image. OpenHands 1.49.0
+# published no agent-canvas image (its image build failed); 1.48.0's scripts are the same, and
+# step 4 replaces the frontend with the 1.49.0 build from the submodule.
 COPY --from=ghcr.io/openhands/agent-canvas:1.48.0 /opt/agent-canvas /opt/agent-canvas
 
 # 4. Copy our customized frontend build, gateway, and entrypoint
