@@ -5,6 +5,9 @@
 # cores, memory and time come with the submission, and these environment variables:
 #   REPORTS_IMAGE      Apptainer image built from deployment/roihu/Dockerfile
 #   REPORTS_STATE      the user's own folder: OpenHands settings, conversations, project files
+#   REPORTS_REPORT     the one report this session serves; only its folder is mounted, with a
+#                      home folder of its own (empty for a session from before per-report
+#                      sessions, which serves every report)
 #   SESSION_KEY        the agent's session key; Caddy adds it to the user's requests
 #   RELAY_URL, RELAY_FINGERPRINT, RELAY_REMOTE, RELAY_AUTH
 #                      outbound HTTPS tunnel to the OmicsBase relay (roihu-relay service), so
@@ -19,6 +22,35 @@ if [ ! -f "$image" ]; then
   exit 1
 fi
 mkdir -p "$state/home" "$state/projects"
+
+# One report per session: its own folder only, and a home of its own so that sessions running
+# at the same time never share OpenHands settings, history or databases. A new report home
+# starts as a copy of the shared one (settings, saved secrets and earlier conversations), but
+# without the automation service's data: copied, its scheduled automations would run in
+# every session.
+report=${REPORTS_REPORT:-}
+home=$state/home
+mounts=(--bind "$state/projects:/projects")
+if [ -n "$report" ]; then
+  if ! [[ $report =~ ^[a-f0-9]{24}$ ]]; then
+    echo "Invalid report id $report." >&2
+    exit 1
+  fi
+  mkdir -p "$state/projects/$report" "$state/sessions"
+  home=$state/sessions/$report/home
+  if [ ! -d "$home" ]; then
+    mkdir -p "$home.new"
+    if command -v rsync > /dev/null; then
+      rsync -a --exclude=/.cache --exclude=/.openhands/automation "$state/home/" "$home.new/"
+    else
+      cp -a "$state/home/." "$home.new/"
+      rm -rf "$home.new/.cache" "$home.new/.openhands/automation"
+    fi
+    mv "$home.new" "$home"
+  fi
+  mounts=(--bind "$state/projects/$report:/projects/$report")
+  export APPTAINERENV_OMICSBASE_REPORT=$report
+fi
 
 freeport() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
 export APPTAINERENV_PORT=$(freeport)
@@ -69,6 +101,6 @@ APPTAINERENV_AUTH=$RELAY_AUTH apptainer exec --cleanenv "$image" chisel client \
 unset RELAY_AUTH SESSION_KEY
 
 exec apptainer exec --cleanenv --writable-tmpfs \
-  --home "$state/home:/home/openhands" \
-  --bind "$state/projects:/projects" "${csc[@]}" \
+  --home "$home:/home/openhands" \
+  "${mounts[@]}" "${csc[@]}" \
   "$image" /opt/agent-canvas/entrypoint.roihu.sh

@@ -149,7 +149,7 @@ Pairing strings work only with OmicsBase installed on a laptop. On omicsbase.utu
 | --- | --- |
 | **… is not connected** and **Start it again on that computer: docker start omicsbase-reports** | Your computer is off, Docker is not running, or the container stopped. Run `docker start omicsbase-reports`; it reconnects by itself. |
 | **OmicsBase cannot reach … on port 8443. Check that this computer can reach it, or Disconnect.** | With OmicsBase on your laptop: the other computer did not answer within a minute of **Connect**. Check the address you gave after `--address`, that the container runs there (`docker ps`), and that the laptop can reach its port 8443. OmicsBase keeps trying; or choose **Disconnect** and pair again. |
-| **You already have a Reports session. Stop it first.** | You have a session on Roihu or on another computer. Stop or disconnect it first. |
+| **Your own computer is already connected. Disconnect it first.** | Another computer of yours is connected. Disconnect it first. Roihu sessions do not count: a report with a session of its own uses that, and your computer serves the other reports. |
 | **This browser could not connect to your session.** | Choose **Try again**. If it keeps failing, check that the container runs: `docker ps`. |
 | **Pairing strings are for local installs. Use the pairing code instead.** | On omicsbase.utu.fi, [pair](#pair) with the `docker run` command and its code. |
 | **That is not a pairing string. Copy the whole line that starts with omicsbase-machine:** | Run `docker logs omicsbase-reports` again and copy the full line, from `omicsbase-machine:` to its end. |
@@ -164,7 +164,7 @@ See the log with `docker logs omicsbase-reports`. When pairing works it shows `O
 | Message | What to do |
 | --- | --- |
 | **OmicsBase Reports: this pairing code is unknown, used or expired. Run docker rm -f omicsbase-reports, then get a new command in Reports.** | The code is unknown, already used or older than 10 minutes, and the container is idle. Run `docker rm -f omicsbase-reports`, choose **Get a new code** in Reports and run the new command. |
-| **OmicsBase Reports: you already have a Reports session running. Stop it in Reports, run docker rm -f omicsbase-reports, then get a new command there.** | Stop your Roihu session or disconnect your other computer, remove this container and run a new command. |
+| **OmicsBase Reports: another computer of yours is already connected. Disconnect it in Reports, run docker rm -f omicsbase-reports, then get a new command there.** | Disconnect your other computer, remove this container and run a new command. |
 | **OmicsBase Reports: could not reach https://omicsbase.utu.fi: …** | Your computer cannot reach OmicsBase. Check its internet connection, proxy or firewall. |
 | **OmicsBase Reports: this machine is not paired yet. Start it with the command shown in Reports.** | The container started without a code. Remove it and run the command from Reports. |
 

@@ -17,6 +17,7 @@ from gateway.core import (
     PROJECT_ID,
     ROIHU,
     SESSION_REGISTRY_DIR,
+    require_session_report,
     CONVERSATIONS_DIR,
     logger,
     get_session_api_key,
@@ -339,6 +340,7 @@ async def session(
 
     user_id = str(claims.get("sub"))
     project_id = str(claims.get("project_id"))
+    require_session_report(project_id)
 
     project_convos = _get_project_conversations(user_id, project_id)
 
@@ -434,6 +436,7 @@ async def create_conversation(
     project_id = claims.get("project_id")
     if not user_id or not project_id:
         raise HTTPException(status_code=400, detail="Missing user_id or project_id in claims")
+    require_session_report(project_id)
 
     if ROIHU:
         if not PROJECT_ID.match(str(project_id)):

@@ -89,7 +89,7 @@ def claim(app, code, name):
                  "Run docker rm -f omicsbase-reports, then get a new command in Reports.")
         if e.code == 409:
             # The refused claim used the code up.
-            halt("you already have a Reports session running. Stop it in Reports, "
+            halt("another computer of yours is already connected. Disconnect it in Reports, "
                  "run docker rm -f omicsbase-reports, then get a new command there.")
         fail(f"{app} answered {e.code} to the pairing code.")
     except (urllib.error.URLError, OSError) as e:

@@ -47,7 +47,7 @@ If you have no CSC account, run Reports on [your own computer](reports-own-compu
 
    <!-- screenshot: workspace — the running workspace with the agent panel, the file tree and the agent menu open on Switch Agent Engine -->
 
-One session serves all your reports. Start it once, then open any report's **Workspace** tab.
+Each report has a session of its own, so its agent sees only that report's files. You can run several at once, one per report, as you would start several RStudio sessions on Roihu. Every report's **Workspace** tab lists all your sessions under **Your Reports sessions**, with **Open** and **Stop** for each.
 
 When you are done, [stop the session](#stop).
 
@@ -98,13 +98,13 @@ While your session runs, the bar at the top says **Roihu session running**, then
 
 If you see **This browser could not connect to your session.**, choose **Try again**.
 
-The bar is in the **Workspace** tab of every report, because one session serves all your reports. It is the only place in OmicsBase that shows the session. On Roihu the session is also listed as the job `omicsbase-reports` under *Jobs* → *Active jobs* in the [Roihu web interface](https://www.roihu.csc.fi).
+The bar is in the report's **Workspace** tab, and your other reports' sessions are listed under it. A browser is connected to one session at a time: opening another report's **Workspace** connects it to that report's session, and the agents in your other sessions carry on. On Roihu each session is also listed as the job `omicsbase-reports` under *Jobs* → *Active jobs* in the [Roihu web interface](https://www.roihu.csc.fi).
 
 ## Leave and come back {#leave}
 
 The session runs on Roihu, not in your browser. Closing the tab or the browser, or going back to your notes, does not stop it, and an agent that is working carries on.
 
-To come back, sign in, open any report and choose its **Workspace** tab, in the same browser or on another computer. The bar appears again and the conversations show everything the agent did meanwhile.
+To come back, sign in, open the report and choose its **Workspace** tab, in the same browser or on another computer. The bar appears again and the conversations show everything the agent did meanwhile.
 
 Signing out of OmicsBase does not stop the session either; it only ends that browser's access, so the next person to sign in there cannot reach it.
 
@@ -273,7 +273,8 @@ To stop it earlier:
 | **Roihu did not accept the job. Check the project and try again.** | Check that you have [turned on Roihu](#roihu-access) and that the project has [billing units](#billing-units) left. |
 | **Roihu did not answer. Try again in a moment.** | Wait a few minutes and choose **Launch** again. |
 | **No free Reports slot right now. Try again later.** | OmicsBase cannot connect another session at the moment. Choose **Launch** again in a few minutes. |
-| **You already have a Reports session. Stop it first.** | One session runs at a time, on Roihu or on [your own computer](reports-own-computer.qmd). Stop the other one first. |
+| **This report already has a Reports session.** | The report's session is already running or waiting for a node; it is in the list under **Your Reports sessions**. |
+| **Your earlier Reports session serves all your reports. Stop it first.** | A session started before sessions were per report serves every report. Stop it once; from then on each report gets its own. |
 | **Reports on Roihu is not set up on this server.** | This OmicsBase does not offer Roihu. Use [your own computer](reports-own-computer.qmd). |
 | **Something went wrong. Try again in a moment.** | Try again. If it keeps happening, report it with the time. |
 

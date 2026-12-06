@@ -78,9 +78,12 @@ def test_pairing_codes_expire_and_a_newer_code_replaces_the_older(router, monkey
     assert router.claim_pairing(second, "pc") is None
 
 
-def test_a_user_with_a_session_cannot_attach_another_machine(router):
-    router.create_route("u1", 1)
-    assert router.claim_pairing(router.create_pairing("u1")["code"], "pc") == "busy"
+def test_roihu_jobs_leave_room_for_a_machine_but_a_machine_does_not(router):
+    router.create_route("u1", 1, {"project": "project_1234567", "report": "a" * 24})
+    router.create_route("u1", 1, {"project": "project_1234567", "report": "b" * 24})
+    assert len(router.user_routes("u1")) == 2
+    assert router.claim_pairing(router.create_pairing("u1")["code"], "pc")["user"] == "u1"
+    assert router.claim_pairing(router.create_pairing("u1")["code"], "pc2") == "busy"
     assert router.claim_pairing("not-a-code", "pc") is None
 
 
