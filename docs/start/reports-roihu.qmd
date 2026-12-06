@@ -58,7 +58,7 @@ All fields are required.
 | Field | What to enter | Allowed |
 | --- | --- | --- |
 | **CSC project** | Your project's ID, such as `project_1234567`. Find it under *Projects* in [MyCSC](https://my.csc.fi). The session's billing units are charged to this project. | `project_` and seven digits |
-| **CPU cores** | How many processors the agent and its R code use. Suggested: 2. | 1 to 8 |
+| **CPU cores** | How many processors the agent and its R code use. Suggested: 2. | 1 to 32 |
 | **Memory (GiB)** | How much memory. Suggested: 8. Give more for big data, such as assemblies or large single-cell data. | 2 to 64 |
 | **Time (hours)** | How long the session may run. Suggested: 4. | 1 to 36 |
 | **CSC access token** | The token from MyCSC. The **Get a token from MyCSC** link under the field opens the token page. | Any token |
@@ -231,7 +231,7 @@ CSC deletes files in scratch that nobody has opened or changed for 180 days (90 
 
 A session uses billing units from the project in the form while it runs. Time waiting in the queue is not charged.
 
-- **Each hour of a session** costs 0.75 billing units per core or 0.375 per GiB of memory, whichever is larger. The suggested 2 cores and 8 GiB cost 3 units an hour; 8 cores and 64 GiB cost 24 an hour.
+- **Each hour of a session** costs 0.75 billing units per core or 0.375 per GiB of memory, whichever is larger. The suggested 2 cores and 8 GiB cost 3 units an hour; 32 cores and 64 GiB cost 24 an hour.
 - **The first launch in a project** also runs a short download job with 8 cores and 64 GiB: 24 units an hour, about 2 units in total.
 - **Files** in scratch, including the shared Reports software, cost 6 units per TiB per hour.
 
@@ -258,7 +258,7 @@ To stop it earlier:
 | Message | What to do |
 | --- | --- |
 | **Enter a CSC project in the form project_1234567.** | Type the whole ID: `project_` and seven digits. |
-| **Enter a whole number from 1 to 8.** | Correct **CPU cores**. The suggested value is 2. |
+| **Enter a whole number from 1 to 32.** | Correct **CPU cores**. The suggested value is 2. |
 | **Enter a whole number from 2 to 64.** | Correct **Memory (GiB)**. The suggested value is 8. |
 | **Enter a whole number from 1 to 36.** | Correct **Time (hours)**. The suggested value is 4. |
 | **Paste your CSC access token.** | The token field is empty. [Get a token](#access-token). |
