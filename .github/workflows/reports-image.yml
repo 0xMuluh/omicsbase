@@ -102,7 +102,7 @@ jobs:
       # The gateway and router tests, with the image's own Python (it has the OpenHands SDK).
       - name: Gateway tests
         run: |
-          docker run --rm --entrypoint sh -v "$PWD:/repo:ro" -w /repo "$REGISTRY_IMAGE:$TAG" -c \
+          docker run --rm --user 0 --entrypoint sh -v "$PWD:/repo:ro" -w /repo "$REGISTRY_IMAGE:$TAG" -c \
             '/opt/agent-venv/bin/python -m pip install -q pytest >/dev/null && /opt/agent-venv/bin/python -m pytest -q -p no:cacheprovider tests/test_gateway_*.py tests/test_roihu_router.py'
       - name: Push
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push)
