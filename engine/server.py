@@ -119,17 +119,9 @@ mcp = MCPServer(
         "- Answer each question with one main analysis. Offer other versions (another\n"
         "  filter, subset or model) as next steps; run them only when the user asks.\n\n"
         "Checking each analysis cell:\n"
-        "- After a cell that analyses data completes, start one subagent to check it\n"
-        "  before you reply. Give it the cell_id, the code, the main output lines and\n"
-        "  what the data are (container, assay, design), and pass it the rules below.\n"
-        "- The subagent does not run cells. It checks with search_bioc_books and r_help:\n"
-        "  whether a mia or Bioconductor function does what the code does by hand;\n"
-        "  whether the method fits the data (count methods get the real integer counts;\n"
-        "  results come from the tested term, never the intercept); whether several\n"
-        "  p-values are adjusted; whether the output supports what you will report.\n"
-        "- It corrects only an error that changes a result or what it means. Plot\n"
-        "  looks, names, style and optional improvements are OK.\n"
-        "- It answers OK, or gives corrected code and one line on why.\n"
+        "- After a cell that analyses data completes, start the cell_check subagent\n"
+        "  before you reply. Its task is only the cell_id; it reads the cell itself and\n"
+        "  checks it against fixed rules, so add nothing else.\n"
         "- On OK, say nothing about the check and do not run the cell again; reply.\n"
         "- On a correction, rerun the cell once with the same cell_id, the corrected\n"
         "  code and updated choices, tell the user the reason in one line, and do not\n"
@@ -169,6 +161,19 @@ async def execute_r_cell(code: str, thread_id: str = "default", cell_id: str = N
     cell with its choices and runs it through /api/execute, so the engine never calls back); this
     serves other MCP clients, which keep no cells, so cell_id and choices are not used here."""
     return await asyncio.to_thread(_execute_agent_cell, code, thread_id)
+
+
+@mcp.tool(
+    name="read_cell",
+    description=(
+        "Read one cell of this note without running it: the code of the note's earlier cells, "
+        "this cell's code, the analysis choices written with it and its latest output."
+    )
+)
+def read_cell(cell_id: str, thread_id: str = "") -> str:
+    """OmicsBase answers this tool itself from the cells it keeps; other MCP clients keep no
+    cells, so there is nothing to read here."""
+    return "This client keeps no cells; read_cell works in OmicsBase notes."
 
 
 def _execute_agent_cell(code, thread_id):
