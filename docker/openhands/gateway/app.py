@@ -3,6 +3,7 @@
 Main application entrypoint configuring CORS, static asset mounting,
 and modular routers for sessions, proxying, Monaco editor, and reports.
 """
+import asyncio
 import hmac
 import os
 
@@ -18,6 +19,7 @@ from gateway.editor import router as editor_router
 from gateway.report import router as report_router
 from gateway.project import router as project_router
 from gateway.publish import router as publish_router
+from gateway.freelimit import watch_free_limits
 
 app = FastAPI(title="OmicsBase OpenHands Gateway", version="1.0.0")
 
@@ -58,6 +60,12 @@ if ASSETS_DIR.is_dir():
 async def login_gate(request: Request):
     """Caddy forward_auth check for the public OpenHands host."""
     return Response(status_code=204 if request_is_authorized(request) else 401)
+
+
+@app.on_event("startup")
+async def start_free_limit_watch():
+    """Move OpenCode conversations off a free model once it reaches its usage limit."""
+    app.state.free_limit_watch = asyncio.create_task(watch_free_limits())
 
 
 @app.get("/api/omicsbase/health")

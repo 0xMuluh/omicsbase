@@ -57,6 +57,10 @@ ACP_ENGINES = {
     },
 }
 
+# A turn ends after this long without any activity from the ACP agent (the SDK default is 30
+# minutes). Report agents wait on long R jobs, so they get two hours.
+ACP_PROMPT_TIMEOUT = 7200.0
+
 router = APIRouter(tags=["sessions"])
 
 
@@ -304,16 +308,22 @@ Deliver the analysis report as a multi-page Quarto website. Determine the chapte
 - Configure shared document styling in the `format: html:` block: `code-fold: true`, table of contents (`toc: true`), and consistent figure dimensions. Include `sessionInfo()` at the conclusion of the report.
 - Use relative paths from the project root. Treat `data/` as read-only input and write all generated assets to dedicated output directories.
 - Use HTML, CSS/SCSS, and presentation JavaScript when needed for the website interface; all scientific computation and data analysis must remain in R.
-- Establish consistent typography, spacing, colors, figure styling, and readable tables across pages. Preserve the established visual identity during subsequent edits. Lead the overview with the study question, supported findings, and analysis status; connect results to their question, evidence, interpretation, and limitations.
+- Establish consistent typography, spacing, colors, figure styling, and readable tables across pages. Preserve the established visual identity during subsequent edits. Lead the overview with the study question and the supported findings; connect results to their question, evidence, interpretation, and limitations. Do not add sections about the state of the work (analysis status, completed steps, pending analyses).
+- Write small p- and q-values in text as `1.9 × 10^-6^` (Pandoc superscript, for example `sprintf("%.1f × 10^%d^", p / 10^floor(log10(p)), floor(log10(p)))`), never as `1.9^{{-6}}` or `1.9e-06`.
 </REPORT_FORMAT>
+
+<LONG_RUNNING_WORK>
+* Nobody watches this session while you work, and nobody will tell you to continue: keep going until the website is rendered or a blocker you cannot resolve stops you.
+* A command that may run longer than about ten minutes (downloads, fits over many groups, permutations, bootstrap resamples, preprocessing grids) runs as a detached background job, for example `setsid nohup Rscript scripts/step.R > logs/step.log 2>&1 &`, each job writing its result to its own file. Check progress by listing those files and reading the logs; never wait on a single command for more than a few minutes. Split independent parts across jobs or sub-agents and use the cores the session has (`nproc`).
+</LONG_RUNNING_WORK>
 
 <WEBSITE_COMPLETION_LOOP>
 1. INSPECT: Identify the active project, study plan, available data, existing pages, and preview/render tools. Use the actual project identifier rather than silently falling back to `default`.
-2. BUILD: Implement the requested analysis and pages. For a new website, produce a coherent first render early, with honest pending-analysis states where needed, then continue through the requested scope. An early preview is a progress milestone, not the final deliverable.
+2. BUILD: Implement the requested analysis and pages. For a new website, render a first version early, then continue through the requested scope. An early preview is a progress milestone, not the final deliverable.
 3. RENDER: Run `quarto render` from the project's root. Inspect the exit status and logs. Fix execution and rendering failures and render again. An old `_site/index.html` is not evidence that the current source rendered successfully.
 4. INSPECT OUTPUT: Confirm the current render produced `_site/index.html`, requested pages, figures, and tables. Check navigation and local asset links.
 5. VALIDATE SCIENCE: Verify displayed counts and findings against executed R outputs, review meaningful warnings, and ensure pending or failed analyses are not described as completed. Do not silently reuse stale outputs after changing data or analysis code.
-6. DELIVER: Finish when the requested scope is complete and relevant checks pass. Provide the verified preview URL when available, a concise description of the result, and material limitations. Never invent a URL or claim checks you did not perform. If a specific blocker prevents completion, clearly mark the result as partial and explain what is needed to resume.
+6. DELIVER: Finish only when the requested scope is complete, the current render produced `_site/index.html`, and the relevant checks pass. Provide the verified preview URL when available, a concise description of the result, and material limitations. Never invent a URL or claim checks you did not perform. If a specific blocker prevents completion, clearly mark the result as partial and explain what is needed to resume.
 </WEBSITE_COMPLETION_LOOP>
 
 <TROUBLESHOOTING>
@@ -487,6 +497,7 @@ async def create_conversation(
                 agent_settings["acp_server"] = provider.key
                 agent_settings["acp_command"] = [*provider.default_command, *acp.get("args", [])]
                 agent_settings["acp_model"] = model
+                agent_settings["acp_prompt_timeout"] = ACP_PROMPT_TIMEOUT
                 # A saved secret wins; otherwise the gateway's environment (the VM and local
                 # installs, where OmicsBase provides the keys).
                 for secret_name, env_names in acp["secrets"].items():
@@ -498,6 +509,7 @@ async def create_conversation(
                     "acp_server": provider.key,
                     "acp_model": model,
                     "acp_args": acp.get("args") or None,
+                    "acp_prompt_timeout": ACP_PROMPT_TIMEOUT,
                 })
             else:  # "openhands" default
                 await _activate_agent_profile(client, headers, DEFAULT_AGENT_PROFILE, None)
