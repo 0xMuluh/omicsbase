@@ -45,3 +45,11 @@ if ! pull; then
 fi
 mv "$work/image.sif" "$sif"
 echo "$sif built in $(( $(date +%s) - start )) s"
+
+# Keep this image and the newest one before it (an instant rollback); older images only take
+# the project's scratch space. A running session keeps its image open, so removing the file
+# does not stop it.
+ls -1t "$images"/omicsbase-reports_*.sif 2>/dev/null | grep -vxF "$sif" | tail -n +2 | while read -r old; do
+  echo "Removing the older image $old"
+  rm -f "$old"
+done
