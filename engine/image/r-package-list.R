@@ -112,6 +112,7 @@ bioc_packages <- c(
   "DirichletMultinomial",
   "limma",
   "LimROTS",
+  "Maaslin2",
   "maaslin3",
   "MMUPHin",
   "mia",
@@ -271,7 +272,6 @@ bioc_packages <- c(
 
 # Installed from GitHub after CRAN/Bioc passes
 github_packages <- c(
-  "biobakery/Maaslin2",
   "stefpeschel/NetCoMi",
   "zdk123/SpiecEasi",
   "GraceYoon/SPRING",

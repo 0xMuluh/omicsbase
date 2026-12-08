@@ -75,6 +75,17 @@ jobs:
               Rscript -e "for (p in c(\"Seurat\", \"clusterProfiler\", \"MicrobiomeStat\", \"mia\", \"MOFA2\", \"IlluminaHumanMethylation450kanno.ilmn12.hg19\")) suppressPackageStartupMessages(library(p, character.only = TRUE))" \
                 -e "stopifnot(reticulate::py_module_available(\"mofapy2\"))" \
                 -e "stopifnot(nrow(getAnnotation(IlluminaHumanMethylation450kanno.ilmn12.hg19)) > 400000)"'
+      # Notes quote these packages' versions in methods text, so they must be the current
+      # Bioconductor release (the 4 Dec engine had mia 1.21.34 and Maaslin2 1.15.1).
+      - name: Key packages are the current Bioconductor release
+        run: |
+          docker run --rm --user 1000770000:0 -e HOME=/tmp --entrypoint Rscript "$IMAGE" -e '
+            key <- c("mia", "miaViz", "miaTime", "Maaslin2", "maaslin3", "curatedMetagenomicData",
+                     "scater", "TreeSummarizedExperiment")
+            old <- old.packages(repos = BiocManager::repositories())
+            for (p in key) cat(p, as.character(packageVersion(p)), "\n")
+            behind <- intersect(rownames(old), key)
+            if (length(behind)) stop("Older than the Bioconductor release: ", paste(behind, collapse = ", "))'
       - name: Push the release
         if: startsWith(github.ref, 'refs/tags/')
         env:
