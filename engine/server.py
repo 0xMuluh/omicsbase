@@ -118,14 +118,6 @@ mcp = MCPServer(
         "  next step rather than doing it.\n"
         "- Answer each question with one main analysis. Offer other versions (another\n"
         "  filter, subset or model) as next steps; run them only when the user asks.\n\n"
-        "Checking each analysis cell:\n"
-        "- After a cell that analyses data completes, start the cell_check subagent\n"
-        "  before you reply. Its task is only the cell_id; it reads the cell itself and\n"
-        "  checks it against fixed rules, so add nothing else.\n"
-        "- On OK, say nothing about the check and do not run the cell again; reply.\n"
-        "- On a correction, rerun the cell once with the same cell_id, the corrected\n"
-        "  code and updated choices, tell the user the reason in one line, and do not\n"
-        "  check the rerun again.\n\n"
         "Comparing a result with the literature:\n"
         "- When you report a finding (a difference, an association, a pattern), call\n"
         "  search_literature once with the finding: the taxon or feature, the direction,\n"
@@ -279,13 +271,15 @@ def _execution_status(thread_id, execution_id, offset):
 @mcp.tool(
     name="search_bioc_books",
     description=(
-        "Search the pinned Bioconductor QMD knowledge index across 12 curated books: "
-        "1. osca (Single-Cell Analysis), 2. osca-basic (Single-Cell Basics), 3. osca-advanced (Single-Cell Advanced), "
-        "4. scrapbook (Single-Cell with scrapper), 5. osta (Spatial Transcriptomics), 6. tidy-spatial (Tidy Spatial Analysis), "
-        "7. oma (Microbiome Analysis), 8. rnaseq-gene (RNA-seq Gene-Level & DE), 9. tidyomics (Tidyomics Tutorials), "
-        "10. mofa2 (Multi-Omics Factor Analysis), 11. r-for-mass-spectrometry (Mass Spectrometry), 12. metabonaut (Metabolomics). "
-        "Primary authority for canonical workflows, domain packages, and visualization idioms. "
-        "Consult this tool before generating analysis code to ensure standard Bioconductor methodology."
+        "Search 12 curated Bioconductor books (pinned versions) for workflows, methods and example code: "
+        "osca, osca-basic, osca-advanced and scrapbook (single-cell), osta and tidy-spatial (spatial), "
+        "oma (microbiome), rnaseq-gene (RNA-seq and differential expression), tidyomics, mofa2 (multi-omics factors), "
+        "r-for-mass-spectrometry, metabonaut (metabolomics). "
+        "'query' is the method or task in plain words; 'book' is one of these names to search one book, empty for all; "
+        "'limit' is how many sections come back (default 4). "
+        "Each match gives the book, the section title, its Book page address, the section text and its R code; "
+        "link that address when a cell's choices rely on the section. "
+        "For one function's arguments in the installed version, use r_help."
     )
 )
 def search_bioc_books(query: str, book: str = "", limit: int = 4, thread_id: str = "") -> str:
@@ -411,9 +405,11 @@ def _run_r_helper_script(r_code: str, timeout: int = 15) -> str:
 @mcp.tool(
     name="r_help",
     description=(
-        "Look up canonical documentation (Usage, Arguments, Value, and Examples) for an installed R function or topic. "
-        "Call this before writing code for any unfamiliar package function to verify exact argument names and signatures. "
-        "Runs in a fast, isolated process without adding a visible cell to the note canvas."
+        "Look up the installed documentation (Usage, Arguments, Value, Examples) of an R function or topic, "
+        "so code uses the installed version's argument names. "
+        "'topic' is the bare name (letters, digits, '.' and '_'; no 'pkg::'); 'package' optionally limits it to one package. "
+        "Says so when the topic or package is not installed. "
+        "Runs in a separate process and adds no cell to the note."
     )
 )
 def r_help(topic: str, package: str = "") -> str:
@@ -528,21 +524,6 @@ def list_datasets(package: str) -> str:
     return _run_r_helper_script(r_script)
 
 
-@mcp.tool(
-    name="list_thread_files",
-    description="List all files available in the current thread/study workspace (including uploaded data and outputs)."
-)
-def list_thread_files(thread_id: str = "default") -> list[str]:
-    thread_dir = os.path.join(PROJECTS_DIR, thread_id)
-    if not os.path.exists(thread_dir):
-        return []
-    files = []
-    for root, _, filenames in os.walk(thread_dir):
-        for f in filenames:
-            rel = os.path.relpath(os.path.join(root, f), thread_dir)
-            files.append(rel)
-    return sorted(files)
-
 def _resolve_project_dir(project_id: str) -> str:
     """Resolve project directory under /app/projects/{project_id} or /app/projects/users/*/{project_id}."""
     direct = os.path.join(PROJECTS_DIR, project_id)
@@ -561,40 +542,6 @@ def _resolve_project_dir(project_id: str) -> str:
                     pass
                 return candidate
     return direct
-
-@mcp.tool(
-    name="render_quarto_report",
-    description="Compile the Quarto website project into HTML for the given project_id. Returns compilation status, stdout, stderr, and the live preview URL."
-)
-def render_quarto_report(project_id: str = "default") -> str:
-    """
-    Compile the Quarto project at /app/projects/{project_id} into an HTML website.
-    """
-    import subprocess
-    project_dir = _resolve_project_dir(project_id)
-    os.makedirs(project_dir, exist_ok=True)
-    qmd_files = [f for f in os.listdir(project_dir) if f.endswith(".qmd")]
-    if not os.path.exists(os.path.join(project_dir, "_quarto.yml")) and len(qmd_files) == 0:
-        _scaffold_default_quarto(project_dir, project_id)
-    
-    try:
-        argv, env = confined_command(project_dir, ["quarto", "render", project_dir])
-        proc = subprocess.run(
-            argv,
-            env=env,
-            capture_output=True,
-            text=True,
-            cwd=project_dir,
-            timeout=300,
-        )
-        has_site = os.path.exists(os.path.join(project_dir, "_site", "index.html"))
-        report_url = f"{BASE_URL}/projects/{project_id}/_site/index.html" if has_site else None
-        if proc.returncode == 0 and has_site:
-            return f"Quarto report rendered successfully!\nPreview URL: {report_url}"
-        else:
-            return f"Quarto compilation failed (Exit code {proc.returncode}):\n{proc.stderr}"
-    except Exception as e:
-        return f"Error rendering Quarto report: {e}"
 
 def _scaffold_default_quarto(project_dir: str, project_id: str):
     quarto_yml = os.path.join(project_dir, "_quarto.yml")

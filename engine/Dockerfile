@@ -61,7 +61,7 @@ RUN --mount=type=secret,id=github_pat \
     GITHUB_PAT="$(cat /run/secrets/github_pat 2>/dev/null)" \
     R_PACKAGE_STAGE=github Rscript /tmp/r/r-packages.R && rm -rf /tmp/r
 
-# Quarto renders the notes' reports (render_quarto_report).
+# Quarto renders the notes' reports (the /api/projects/<id>/render endpoint).
 ARG QUARTO_VERSION=1.6.42
 RUN curl -fsSL -o /tmp/quarto.deb \
     "https://github.com/quarto-dev/quarto-cli/releases/download/v${QUARTO_VERSION}/quarto-${QUARTO_VERSION}-linux-amd64.deb" \
