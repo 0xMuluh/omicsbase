@@ -98,8 +98,8 @@ def test_a_registered_folder_of_another_user_is_not_followed(gw):
     (tmp_path / "sessions").mkdir()
     bob_dir = tmp_path / "projects" / "users" / "bob" / REPORT
     (tmp_path / "sessions" / "conv-b.json").write_text(json.dumps({"user_id": "bob", "project_dir": str(bob_dir)}))
-    tree = client.get("/api/omicsbase/editor/conv-b/file", params={"path": "analysis.R"}, cookies=cookie("alice"))
-    assert tree.json()["content"] == "# alice"
+    res = client.get("/api/omicsbase/editor/conv-b/file", params={"path": "analysis.R"}, cookies=cookie("alice"))
+    assert res.status_code == 404
 
 
 def test_conversations_are_limited_to_their_owner(gw):

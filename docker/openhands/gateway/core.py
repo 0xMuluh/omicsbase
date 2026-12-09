@@ -74,8 +74,8 @@ def _get_project_dir(conversation_id: str, user_id: Optional[str] = None) -> Pat
 
     On Roihu every report is a folder under PROJECTS_ROOT. When one gateway serves
     several users, only the caller's own folders (PROJECTS_ROOT/users/<user_id>) are
-    searched; with no match the caller's most recent report is used, never another
-    user's.
+    searched. An id that matches no folder is a 404; only "default" (the editor that
+    stands in for VS Code, which knows no report) opens the caller's most recent report.
     """
     if ROIHU:
         root = PROJECTS_ROOT
@@ -85,17 +85,16 @@ def _get_project_dir(conversation_id: str, user_id: Optional[str] = None) -> Pat
         raise HTTPException(status_code=401, detail="Authentication required")
     base = root.resolve()
 
-    if conversation_id and conversation_id != "default":
-        candidates = [Path(_registry_entry(conversation_id).get("project_dir") or root), root / conversation_id]
-        for candidate in candidates:
-            resolved = candidate.resolve()
-            if resolved != base and resolved.is_relative_to(base) and resolved.is_dir():
-                return candidate
+    if conversation_id == "default":
+        reports = [p for p in root.glob("*") if p.is_dir()]
+        return max(reports, key=lambda p: p.stat().st_mtime) if reports else root
 
-    reports = [p for p in root.glob("*") if p.is_dir()]
-    if reports:
-        return max(reports, key=lambda p: p.stat().st_mtime)
-    return root
+    for candidate in (Path(_registry_entry(conversation_id).get("project_dir") or root), root / conversation_id):
+        resolved = candidate.resolve()
+        if resolved != base and resolved.is_relative_to(base) and resolved.is_dir():
+            require_session_report(resolved.relative_to(base).parts[0])
+            return candidate
+    raise HTTPException(status_code=404, detail="Report not found")
 
 
 def _resolve_safe_path(base_dir: Path, rel_path: str) -> Path:
