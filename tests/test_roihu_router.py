@@ -165,3 +165,31 @@ def test_a_route_can_be_moved_to_its_jobs_real_end(router, monkeypatch):
     [live] = router.user_routes("u1")
     assert live["expires"] == end
     server.shutdown()
+
+
+def test_a_report_gets_one_job_route_even_when_two_launches_race(router, monkeypatch):
+    import http.client
+    import json
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from http.server import ThreadingHTTPServer
+    monkeypatch.setenv("ROIHU_ROUTER_ADMIN_SECRET", "s")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), router.AdminHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def post(user, meta):
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("POST", "/routes", json.dumps({"user": user, "hours": 36, "meta": meta}),
+                     {"Authorization": "Bearer s"})
+        return conn.getresponse().status
+
+    report = {"project": "project_1234567", "report": "a" * 24}
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(lambda _: post("u1", report), range(2))) == [201, 409]
+    assert post("u2", report) == 201
+    assert post("u1", {**report, "report": "b" * 24}) == 201
+    assert router.claim_pairing(router.create_pairing("u1")["code"], "pc")["user"] == "u1"
+    later = router.time.time() + 37 * 3600
+    monkeypatch.setattr(router.time, "time", lambda: later)
+    assert post("u1", report) == 201
+    server.shutdown()

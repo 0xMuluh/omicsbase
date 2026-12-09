@@ -170,9 +170,13 @@ def create_route(user, hours, meta=None, session_key=None, link=None):
 
     `hours` None makes a route that does not expire (an attached machine). `meta` is kept
     with the route for OmicsBase (job ids, settings, encrypted token, machine name). A linked
-    machine brings its own session key and the `link` the router dials out with."""
+    machine brings its own session key and the `link` the router dials out with. "busy" when
+    the user already has a live route for the report named in `meta`."""
+    report = (meta or {}).get("report")
     with LOCK:
         routes = _prune(_load(ROUTES, {}))
+        if report and any(r["user"] == str(user) and r["meta"].get("report") == report for r in routes.values()):
+            return "busy"
         # A port can still be bound by a tunnel whose route is gone: chisel keeps an open
         # connection after its credential is removed (a disconnected machine left running).
         # Such a port is never handed out again, so that tunnel cannot receive another
@@ -485,7 +489,8 @@ class Handler(BaseHTTPRequestHandler):
 class AdminHandler(BaseHTTPRequestHandler):
     """Private interface for OmicsBase's backend, on the Docker network only.
 
-    POST   /routes              {"user", "hours", "meta"} -> route, relay settings, session key
+    POST   /routes              {"user", "hours", "meta"} -> route, relay settings, session key;
+                                409 when the user has a live route for meta["report"]
     POST   /pairings            {"user"}          -> {"code", "expires"}: one-time pairing code
     POST   /pairings/claim      {"code", "name"}  -> route, relay settings, session key, user
     POST   /links               {"user", "pairing"} -> route: dial out to the user's machine
@@ -537,9 +542,12 @@ class AdminHandler(BaseHTTPRequestHandler):
             if not body.get("user") or not isinstance(hours, (int, float)) or not 0 < hours <= 36:
                 return self._reply(400, {"error": "user and hours (0-36) required"})
             try:
-                return self._reply(201, create_route(body["user"], hours, body.get("meta")))
+                route = create_route(body["user"], hours, body.get("meta"))
             except RuntimeError as e:
                 return self._reply(503, {"error": str(e)})
+            if route == "busy":
+                return self._reply(409, {"error": "this report already has a session"})
+            return self._reply(201, route)
         if parts == ["pairings"]:
             if not body.get("user"):
                 return self._reply(400, {"error": "user required"})
