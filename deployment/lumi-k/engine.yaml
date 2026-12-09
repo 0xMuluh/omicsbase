@@ -87,14 +87,15 @@ spec:
               value: https://omicsbase.utu.fi/omics-engine
             - name: DOMAIN_CLIENT
               value: https://omicsbase.utu.fi
-            # LUMI-K counts declared limits against the quota: 12 cores, 48 GiB, 50 pods;
-            # at most 8 cores and 16 GiB per container, a limit at most 5 times its request.
+            # LUMI-K counts declared limits against the project quota and allows at most
+            # 8 cores and 16 GiB per container, a limit at most 5 times its request.
             # An R session with the single-cell packages and a modest object holds about
             # 0.9 GiB (load test on LUMI-K: 13.8 GiB in a worker with 16 sessions). Limits:
-            #   gateway                    1 core    2 GiB
-            #   2 workers x 4 cores/16 GiB 8 cores  32 GiB   (2 x 16 sessions)
-            #   1 heavy note pod           2 cores  12 GiB
-            #   total                     11 cores  46 GiB, 4 pods
+            #   gateway                       1 core     2 GiB
+            #   22 workers x 4 cores/16 GiB  88 cores  352 GiB   (22 x 16 sessions)
+            #   3 heavy note pods x 2/12 GiB  6 cores   36 GiB
+            #   total                        95 cores  390 GiB, 26 pods
+            # Production runs with these values; keep them in step with the live deployment.
             # A worker of 16 GiB hosts 16 such sessions; a session past 3 GiB moves to the
             # heavy note pod on its next start, and one past 4 GiB is stopped. The heavy note
             # pod is larger than a session's cap, so a note too large for a worker still runs.
@@ -102,12 +103,16 @@ spec:
             # stopped; it restores on its next cell.
             - name: NOTE_RUNNER
               value: workers
+            # R in a shared worker must be confined to its note's folder: without Landlock
+            # the worker refuses to start R rather than run it unconfined.
+            - name: NOTE_SANDBOX
+              value: required
             - name: NOTE_WORKERS
-              value: "2"
-            # Both workers stay up: the gateway fills a worker before it starts the next, so
+              value: "22"
+            # Four workers stay up: the gateway fills a worker before it starts the next, so
             # with one warm worker all new notes load their packages on the same 4 cores.
             - name: NOTE_WORKERS_MIN
-              value: "2"
+              value: "4"
             - name: NOTE_WORKER_SESSIONS
               value: "16"
             - name: NOTE_WORKER_CPU_REQUEST
@@ -126,7 +131,7 @@ spec:
             - name: NOTE_HEAVY_SESSION_MEMORY
               value: 3Gi
             - name: NOTE_HEAVY_PODS
-              value: "1"
+              value: "3"
             - name: NOTE_POD_CPU_REQUEST
               value: 500m
             - name: NOTE_POD_CPU_LIMIT
