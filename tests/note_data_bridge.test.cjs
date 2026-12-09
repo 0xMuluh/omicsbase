@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
+const { createRequire } = require('node:module');
 
 function setup(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'note-bridge-'));
@@ -19,14 +20,27 @@ function setup(t) {
     },
     getFiles: async (query) => { filter = query; return [file]; },
   };
+  // The engine keeps each note's data/ folder; here it lives under root/projects.
+  const engineFile = (thread, name) => path.join(root, 'projects', thread, 'data', name);
+  const engine = {
+    noteHasDataFile: async (thread, name) => fs.existsSync(engineFile(thread, name)),
+    uploadNoteDataFile: async (thread, name, sourcePath) => {
+      fs.mkdirSync(path.dirname(engineFile(thread, name)), { recursive: true });
+      fs.copyFileSync(sourcePath, engineFile(thread, name));
+      return { bytes: fs.statSync(sourcePath).size };
+    },
+  };
+  const bridgePath = path.join(__dirname, '../librechat/api/server/services/NoteCells/noteDataBridge.js');
+  const bridgeRequire = createRequire(bridgePath);
   const module = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../librechat/api/server/services/NoteCells/noteDataBridge.js'), 'utf8'), {
-    module, process: { env: { PROJECTS_DIR: path.join(root, 'projects') } }, Buffer,
+  vm.runInNewContext(fs.readFileSync(bridgePath, 'utf8'), {
+    module, process: { env: {} }, Buffer,
     require: (name) => {
       if (name === '~/models') return database;
       if (name === '../../../config/paths') return { uploads: root };
       if (name === '@librechat/data-schemas') return { logger: { info() {}, warn() {}, error() {} } };
-      return require(name);
+      if (name === './engineClient') return engine;
+      return bridgeRequire(name);
     },
   });
   return { ...module.exports, root, source, file, filter: () => filter };

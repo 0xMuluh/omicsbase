@@ -35,7 +35,7 @@ def answer(connect, monkeypatch, status):
     monkeypatch.setattr(connect.urllib.request, "urlopen", urlopen)
 
 
-@pytest.mark.parametrize("status, text", [(404, "unknown, used or expired"), (409, "already have a Reports session")])
+@pytest.mark.parametrize("status, text", [(404, "unknown, used or expired"), (409, "another computer of yours is already connected")])
 def test_a_code_that_cannot_work_is_reported_once_without_exiting(connect, monkeypatch, capsys, status, text):
     """Exiting would let `--restart unless-stopped` start the container into the same error."""
     answer(connect, monkeypatch, status)

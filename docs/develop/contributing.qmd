@@ -64,6 +64,10 @@ To catch problems before you push, preview the site locally; see [Preview these 
 
 The workflow `.github/workflows/engine-image.yml` runs on every pull request that touches `engine/` or `knowledge/`, and on every release tag. It builds `knowledge.db` from the pinned books in `knowledge/sources.json` and the committed help pages in `engine/knowledge/package_docs.json`, builds the engine image, runs each file in `engine/tests` inside it, and loads a few R packages as a random user in group 0, as on LUMI-K. It also extracts the help pages, vignettes and exports of the image's R packages with `scripts/build_package_knowledge.py` and uploads them as the `package-knowledge` artifact; when the R packages change, commit its two files to `engine/knowledge/`. On a pull request it pushes nothing; on a release tag it pushes the engine image (see [Make a release](#release)). The run takes about 35 minutes.
 
+### The root tests check {#root-tests-ci}
+
+The workflow `.github/workflows/root-tests.yml` runs the tests in `tests/` (see [Python tests](dev-loop.qmd#tests-python)) on every pull request that touches `tests/`, the `librechat` submodule, `deployment/`, `install.sh`, `local/`, the Reports gateway or the knowledge setup. It builds no images and takes a few minutes.
+
 ## Make a release {#release}
 
 A release is three things with the same version name, for example `2026.11.22`:
