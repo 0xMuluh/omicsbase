@@ -74,8 +74,9 @@ def _get_project_dir(conversation_id: str, user_id: Optional[str] = None) -> Pat
 
     On Roihu every report is a folder under PROJECTS_ROOT. When one gateway serves
     several users, only the caller's own folders (PROJECTS_ROOT/users/<user_id>) are
-    searched. An id that matches no folder is a 404; only "default" (the editor that
-    stands in for VS Code, which knows no report) opens the caller's most recent report.
+    searched. An id that matches no folder is a 404. "default" (the editor that stands in
+    for VS Code, which knows no report) opens the session's own report, or in a session
+    serving every report the caller's most recent one.
     """
     if ROIHU:
         root = PROJECTS_ROOT
@@ -85,6 +86,8 @@ def _get_project_dir(conversation_id: str, user_id: Optional[str] = None) -> Pat
         raise HTTPException(status_code=401, detail="Authentication required")
     base = root.resolve()
 
+    if conversation_id == "default" and SESSION_REPORT:
+        conversation_id = SESSION_REPORT
     if conversation_id == "default":
         reports = [p for p in root.glob("*") if p.is_dir()]
         return max(reports, key=lambda p: p.stat().st_mtime) if reports else root
