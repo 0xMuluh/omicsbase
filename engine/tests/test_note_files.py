@@ -30,9 +30,14 @@ class NoteFileTests(unittest.TestCase):
             item.stop()
         self.temp.cleanup()
 
-    def put(self, note, name, body, secret=SECRET):
-        return self.client.put(f"/api/projects/{note}/data/{name}", content=body,
-                               headers={"X-Internal-Secret": secret})
+    def put(self, note, name, body, secret=SECRET, file_id=None):
+        headers = {"X-Internal-Secret": secret} | ({"X-File-Id": file_id} if file_id else {})
+        return self.client.put(f"/api/projects/{note}/data/{name}", content=body, headers=headers)
+
+    def owner(self, note, name, file_id):
+        response = self.client.head(f"/api/projects/{note}/data/{name}",
+                                    headers={"X-Internal-Secret": SECRET, "X-File-Id": file_id})
+        return response.status_code, response.headers.get("x-data-owner")
 
     def test_upload_lands_in_the_note_data_folder(self):
         response = self.put("note1", "counts.tsv", b"a\tb\n1\t2\n")
@@ -53,6 +58,38 @@ class NoteFileTests(unittest.TestCase):
         self.assertEqual(self.client.head(url, headers=headers).status_code, 404)
         self.put("note1", "counts.tsv", b"x")
         self.assertEqual(self.client.head(url, headers=headers).status_code, 200)
+
+    def test_a_name_belongs_to_the_upload_that_stored_it(self):
+        self.assertEqual(self.owner("note1", "counts.tsv", "f1"), (404, None))
+        self.assertEqual(self.put("note1", "counts.tsv", b"first", file_id="f1").status_code, 200)
+        self.assertEqual(self.owner("note1", "counts.tsv", "f1"), (200, "self"))
+        self.assertEqual(self.owner("note1", "counts.tsv", "f2"), (200, "other"))
+        taken = self.put("note1", "counts.tsv", b"second", file_id="f2")
+        self.assertEqual(taken.status_code, 409)
+        # The owner keeps its working copy, which R may have changed.
+        (self.root / "note1" / "data" / "counts.tsv").write_bytes(b"first, edited")
+        self.assertEqual(self.put("note1", "counts.tsv", b"first", file_id="f1").status_code, 200)
+        self.assertEqual((self.root / "note1" / "data" / "counts.tsv").read_bytes(), b"first, edited")
+
+    def test_another_upload_with_the_same_bytes_still_needs_its_own_name(self):
+        self.put("note1", "counts.tsv", b"same", file_id="f1")
+        self.assertEqual(self.put("note1", "counts.tsv", b"same", file_id="f2").status_code, 409)
+
+    def test_a_copy_without_owner_goes_to_the_upload_with_its_bytes(self):
+        self.put("note1", "counts.tsv", b"old upload")
+        self.assertEqual(self.owner("note1", "counts.tsv", "f1"), (200, "none"))
+        self.assertEqual(self.put("note1", "counts.tsv", b"new upload", file_id="f1").status_code, 409)
+        self.assertEqual(self.put("note1", "counts.tsv", b"old upload", file_id="f2").status_code, 200)
+        self.assertEqual(self.owner("note1", "counts.tsv", "f2"), (200, "self"))
+
+    def test_a_removed_copy_frees_its_name(self):
+        self.put("note1", "counts.tsv", b"first", file_id="f1")
+        (self.root / "note1" / "data" / "counts.tsv").unlink()
+        self.assertEqual(self.put("note1", "counts.tsv", b"second", file_id="f2").status_code, 200)
+        self.assertEqual(self.owner("note1", "counts.tsv", "f2"), (200, "self"))
+
+    def test_upload_rejects_an_unsafe_file_id(self):
+        self.assertEqual(self.put("note1", "counts.tsv", b"x", file_id="../f1").status_code, 400)
 
     def test_upload_needs_the_secret(self):
         self.assertEqual(self.put("note1", "counts.tsv", b"x", secret="wrong").status_code, 401)
