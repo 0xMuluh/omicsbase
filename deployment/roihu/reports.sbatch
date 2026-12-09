@@ -104,7 +104,9 @@ APPTAINERENV_AUTH=$RELAY_AUTH apptainer exec --cleanenv "$image" chisel client \
   "$RELAY_REMOTE:127.0.0.1:$APPTAINERENV_PORT" > "$state/relay.log" 2>&1 &
 unset RELAY_AUTH SESSION_KEY
 
-exec apptainer exec --cleanenv --writable-tmpfs \
+# The job runs in the user's Reports folder; without --no-mount cwd Apptainer mounts it and
+# the agent reads every report.
+exec apptainer exec --cleanenv --writable-tmpfs --no-mount cwd --pwd /home/openhands \
   --home "$home:/home/openhands" \
   "${mounts[@]}" "${csc[@]}" \
   "$image" /opt/agent-canvas/entrypoint.roihu.sh
