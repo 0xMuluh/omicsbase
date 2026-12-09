@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 GATEWAY_PARENT = Path(__file__).resolve().parents[1] / "docker" / "openhands"
 REPORT = "0123456789abcdef01234567"
+OTHER = "fedcba9876543210fedcba98"
 
 
 @pytest.fixture
@@ -64,6 +65,29 @@ def test_editor_opens_the_most_recent_report(client, tmp_path):
     tree = client.get("/api/omicsbase/editor/default/tree", headers=KEY)
     assert tree.status_code == 200
     assert "analysis.R" in tree.text
+
+
+def test_an_unknown_report_id_is_not_found_rather_than_another_report(client, tmp_path):
+    (tmp_path / OTHER / "_site").mkdir(parents=True)
+    (tmp_path / OTHER / "_site" / "index.html").write_text("<html>")
+    (tmp_path / OTHER / "analysis.R").write_text("1")
+    assert client.get(f"/api/omicsbase/editor/{REPORT}/tree", headers=KEY).status_code == 404
+    assert client.get(f"/api/omicsbase/editor/{REPORT}/file", params={"path": "analysis.R"}, headers=KEY).status_code == 404
+    res = client.post(f"/api/omicsbase/editor/{REPORT}/file", params={"path": "analysis.R"}, json={"content": "2"}, headers=KEY)
+    assert res.status_code == 404
+    assert (tmp_path / OTHER / "analysis.R").read_text() == "1"
+    assert client.get(f"/api/omicsbase/report/{REPORT}/status", headers=KEY).status_code == 404
+    assert client.get(f"/api/omicsbase/report/{REPORT}/site/index.html", headers=KEY).status_code == 404
+
+
+def test_a_session_for_one_report_serves_no_other(client, tmp_path, monkeypatch):
+    import gateway.core
+    monkeypatch.setattr(gateway.core, "SESSION_REPORT", REPORT)
+    (tmp_path / REPORT).mkdir()
+    (tmp_path / OTHER).mkdir()
+    assert client.get(f"/api/omicsbase/editor/{REPORT}/tree", headers=KEY).status_code == 200
+    assert client.get(f"/api/omicsbase/editor/{OTHER}/tree", headers=KEY).status_code == 409
+    assert client.get(f"/api/omicsbase/report/{OTHER}/status", headers=KEY).status_code == 409
 
 
 def test_agent_hears_of_csc_modules_only_when_the_job_binds_them(client, monkeypatch):
