@@ -269,7 +269,7 @@ To go back to the published images, set `OMICSBASE_VERSION=latest` in the same `
 
 ### Python tests {#tests-python}
 
-1. From the repository root, run the tests for the Reports gateway, the router and the knowledge setup. They need `pytest`, `fastapi`, `httpx` and `PyJWT`:
+1. From the repository root, run the tests for the Reports gateway, the router, the pairing connector and the knowledge setup. They need `pytest`, `fastapi`, `httpx`, `PyJWT`, `PyYAML` and `openhands-sdk` at the agent server's version in `docker/openhands/Dockerfile`:
 
    ```bash
    python3 -m pytest tests
@@ -289,6 +289,12 @@ To go back to the published images, set `OMICSBASE_VERSION=latest` in the same `
    ```
 
    It ends with `OK` when all tests pass. `test_execution_latency.py` and `test_kernel_limits.py` start real R sessions, so they take a while. None of the tests call a model.
+
+3. Run the test for the note data bridge in the LibreChat fork from the repository root. It needs the `librechat` submodule and Node:
+
+   ```bash
+   node --test tests/*.cjs
+   ```
 
 ### LibreChat fork tests {#tests-librechat}
 
