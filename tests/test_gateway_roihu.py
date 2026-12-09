@@ -90,6 +90,20 @@ def test_a_session_for_one_report_serves_no_other(client, tmp_path, monkeypatch)
     assert client.get(f"/api/omicsbase/report/{OTHER}/status", headers=KEY).status_code == 409
 
 
+def test_the_default_editor_of_a_report_session_opens_that_report(client, tmp_path, monkeypatch):
+    import gateway.core
+    monkeypatch.setattr(gateway.core, "SESSION_REPORT", REPORT)
+    (tmp_path / REPORT).mkdir()
+    (tmp_path / REPORT / "analysis.R").write_text("1")
+    (tmp_path / OTHER).mkdir()
+    (tmp_path / OTHER / "other.R").write_text("1")  # modified last
+    tree = client.get("/api/omicsbase/editor/default/tree", headers=KEY)
+    assert tree.status_code == 200
+    assert "analysis.R" in tree.text and "other.R" not in tree.text
+    client.post("/api/omicsbase/editor/default/file", params={"path": "notes.R"}, json={"content": "x"}, headers=KEY)
+    assert (tmp_path / REPORT / "notes.R").exists() and not (tmp_path / OTHER / "notes.R").exists()
+
+
 def test_agent_hears_of_csc_modules_only_when_the_job_binds_them(client, monkeypatch):
     from gateway.sessions import build_omicsbase_system_prompt as prompt
 
