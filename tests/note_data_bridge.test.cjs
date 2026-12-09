@@ -20,14 +20,25 @@ function setup(t) {
     },
     getFiles: async (query) => { filter = query; return [file]; },
   };
-  // The engine keeps each note's data/ folder; here it lives under root/projects.
+  // The engine keeps each note's data/ folder, here under root/projects, and records which
+  // upload stored each name.
   const engineFile = (thread, name) => path.join(root, 'projects', thread, 'data', name);
+  const owners = new Map();
   const engine = {
-    noteHasDataFile: async (thread, name) => fs.existsSync(engineFile(thread, name)),
-    uploadNoteDataFile: async (thread, name, sourcePath) => {
-      fs.mkdirSync(path.dirname(engineFile(thread, name)), { recursive: true });
-      fs.copyFileSync(sourcePath, engineFile(thread, name));
-      return { bytes: fs.statSync(sourcePath).size };
+    noteDataFileOwner: async (thread, name, fileId) => {
+      if (!fs.existsSync(engineFile(thread, name))) return 'free';
+      const owner = owners.get(engineFile(thread, name));
+      return owner == null ? 'none' : owner === fileId ? 'self' : 'other';
+    },
+    uploadNoteDataFile: async (thread, name, sourcePath, fileId) => {
+      const target = engineFile(thread, name);
+      if (fs.existsSync(target) && owners.get(target) !== fileId) return null;
+      if (!fs.existsSync(target)) {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.copyFileSync(sourcePath, target);
+      }
+      owners.set(target, fileId);
+      return { bytes: fs.statSync(target).size };
     },
   };
   const bridgePath = path.join(__dirname, '../librechat/api/server/services/NoteCells/noteDataBridge.js');
