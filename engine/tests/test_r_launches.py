@@ -81,13 +81,6 @@ class LaunchSandboxTests(unittest.TestCase):
         self.assertFalse(Path(out["cwd"]).is_relative_to(self.temp.name))
         self.assertFalse(os.path.exists(out["cwd"]))
 
-    def test_quarto_tool_is_confined_to_its_note(self):
-        server.render_quarto_report("note_a")
-        self.assertEqual(self.commands[0][:2], ["quarto", "render"])
-        out = json.loads((self.root / "note_a" / "child.json").read_text())
-        self.assertIsNone(out["secret"])
-        self.assertEqual(out["list_other_note"], "denied")
-
     def test_quarto_endpoint_is_confined_to_its_note(self):
         response = TestClient(server.app).post("/api/projects/note_a/render",
                                                headers={"X-Internal-Secret": SECRET})

@@ -43,8 +43,8 @@ The model reaches the engine's tools through **MCP** (Model Context Protocol). T
    | `search_bioc_books` | Searches the curated Bioconductor books. |
    | `r_help` | Returns the help page of a function, for the installed package version. |
    | `list_datasets` | Lists the example datasets of an installed package. |
-   | `list_thread_files` | Lists the files in the note's folder. |
-   | `render_quarto_report` | Renders a report's Quarto files as a website. |
+   | `read_cell` | Returns one cell of the note, with the code before it, its choices and its output, for the cell check. |
+   | `search_literature` | Searches Europe PMC for papers to compare a result with. |
 
 5. For `execute_r_cell`, LibreChat does the work itself: it saves the cell, sends the code to the engine's `/api/execute` endpoint, and saves the result.
 6. The engine writes plots and tables into the note's folder, under `runs/`. The result lists them as `plots` (URLs) and `tables` (URL, size and a preview).
