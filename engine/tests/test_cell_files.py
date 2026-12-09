@@ -37,7 +37,10 @@ class CellFilesTests(unittest.TestCase):
         self.write("results/old.csv", b"1,2\n3,4\n")
         self.write("figures/volcano plot.pdf", b"%PDF-1.4")
         self.write("alpha.csv", b"")
-        self.assertEqual(self.files(before), {"files": [
+        listed = self.files(before)
+        for f in listed["files"]:  # each file's modification time, to tell a later rewrite
+            self.assertEqual(f.pop("mtime_ns"), (self.note / f["path"]).stat().st_mtime_ns)
+        self.assertEqual(listed, {"files": [
             {"path": "alpha.csv", "bytes": 0, "url": f"{BASE}/projects/note-1/alpha.csv"},
             {"path": "figures/volcano plot.pdf", "bytes": 8,
              "url": f"{BASE}/projects/note-1/figures/volcano%20plot.pdf"},
@@ -106,6 +109,7 @@ class ExecuteResultTests(unittest.TestCase):
                 result = executor.execute_note_cell(projects, "note-1", "write.csv(x, 'results/alpha.csv')",
                                                     base_url=BASE)
         self.assertEqual(len(result["plots"]), 1)
+        self.assertIsInstance(result["files"][0].pop("mtime_ns"), int)
         self.assertEqual(result["files"], [
             {"path": "results/alpha.csv", "bytes": 4, "url": f"{BASE}/projects/note-1/results/alpha.csv"},
         ])

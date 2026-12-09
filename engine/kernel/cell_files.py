@@ -63,8 +63,8 @@ def snapshot(note_dir: str, max_entries: int = MAX_ENTRIES) -> Snapshot:
 
 def cell_files(note_dir: str, before: Snapshot, thread_id: str, base_url: str,
                max_files: int = MAX_FILES) -> dict[str, Any]:
-    """{"files": [{"path", "bytes", "url"}, ...]} for the files created or changed since
-    `before`, sorted by path, with "files_truncated": True when there were more than
+    """{"files": [{"path", "bytes", "mtime_ns", "url"}, ...]} for the files created or changed
+    since `before`, sorted by path, with "files_truncated": True when there were more than
     max_files. When `before` stopped early, a file it did not reach counts if it was
     modified after the cell started."""
     after = snapshot(note_dir)
@@ -74,14 +74,17 @@ def cell_files(note_dir: str, before: Snapshot, thread_id: str, base_url: str,
         old = before.files.get(rel)
         if old is not None:
             if old != (size, mtime_ns):
-                changed.append((rel, size))
+                changed.append((rel, size, mtime_ns))
         elif before.complete or mtime_ns >= since_ns:
-            changed.append((rel, size))
+            changed.append((rel, size, mtime_ns))
     changed.sort()
     result: dict[str, Any] = {
         "files": [
-            {"path": rel, "bytes": size, "url": f"{base_url}/projects/{thread_id}/{quote(rel)}"}
-            for rel, size in changed[:max_files]
+            # The size and modification time tell a later download whether a later cell
+            # has replaced the file.
+            {"path": rel, "bytes": size, "mtime_ns": mtime_ns,
+             "url": f"{base_url}/projects/{thread_id}/{quote(rel)}"}
+            for rel, size, mtime_ns in changed[:max_files]
         ]
     }
     if len(changed) > max_files:
