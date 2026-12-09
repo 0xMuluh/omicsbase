@@ -1,6 +1,7 @@
 import os
 import asyncio
 import contextlib
+import filecmp
 import fcntl
 import hmac
 import logging
@@ -725,21 +726,48 @@ def _internal_caller(request: Request) -> bool:
     return bool(INTERNAL_SECRET and provided and hmac.compare_digest(provided, INTERNAL_SECRET))
 
 
+_FILE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
+OWNERS_DIR = ".owners"
+
+
+def _data_owner(data_dir: Path, filename: str) -> str | None:
+    """The upload (file id) that data/<filename> holds the bytes of, if recorded."""
+    try:
+        return (data_dir / OWNERS_DIR / filename).read_text().strip() or None
+    except OSError:
+        return None
+
+
+def _set_data_owner(data_dir: Path, filename: str, file_id: str):
+    (data_dir / OWNERS_DIR).mkdir(exist_ok=True)
+    (data_dir / OWNERS_DIR / filename).write_text(file_id)
+
+
 async def handle_put_data_file(request: Request):
     """Store an uploaded file as data/<filename> in a note. An existing copy is kept.
 
-    HEAD answers 200 or 404, so callers can skip uploading a file the note already has.
+    With an X-File-Id header, a name belongs to the upload that stored it (data/.owners/):
+    HEAD answers 404 for a free name, else 200 with X-Data-Owner self, other or none, and
+    PUT answers 409 when the name holds another upload's bytes. A copy without a recorded
+    owner goes to the upload with identical bytes. Without the header, HEAD answers 200 or
+    404 and PUT keeps whatever copy is there.
     """
     if not _internal_caller(request):
         return JSONResponse({"success": False, "error": "Unauthorized"}, status_code=401)
     thread_id = request.path_params["project_id"]
     filename = request.path_params["filename"]
-    if not _NOTE_ID.match(thread_id) or os.path.basename(filename) != filename or filename.startswith("."):
+    file_id = request.headers.get("x-file-id") or None
+    if (not _NOTE_ID.match(thread_id) or os.path.basename(filename) != filename or filename.startswith(".")
+            or (file_id and not _FILE_ID.match(file_id))):
         return JSONResponse({"success": False, "error": "Invalid note or file name"}, status_code=400)
     data_dir = Path(PROJECTS_DIR) / thread_id / "data"
     target = data_dir / filename
     if request.method == "HEAD":
-        return Response(status_code=200 if target.is_file() and not target.is_symlink() else 404)
+        if not target.is_file() or target.is_symlink():
+            return Response(status_code=404)
+        owner = _data_owner(data_dir, filename)
+        mine = "none" if owner is None else "self" if owner == file_id else "other"
+        return Response(status_code=200, headers={"X-Data-Owner": mine} if file_id else None)
     data_dir.mkdir(parents=True, exist_ok=True)
     partial = data_dir / f".upload-{uuid.uuid4().hex}"
     try:
@@ -748,8 +776,16 @@ async def handle_put_data_file(request: Request):
                 handle.write(chunk)
         try:
             os.link(partial, target)
+            stored = True
         except FileExistsError:
-            pass
+            stored = False
+        if file_id:
+            owner = _data_owner(data_dir, filename)
+            if stored or owner == file_id or (
+                    owner is None and await asyncio.to_thread(filecmp.cmp, partial, target, False)):
+                _set_data_owner(data_dir, filename, file_id)
+            else:
+                return JSONResponse({"success": False, "error": "Name holds another upload"}, status_code=409)
     finally:
         partial.unlink(missing_ok=True)
     if target.is_symlink() or not target.is_file():
