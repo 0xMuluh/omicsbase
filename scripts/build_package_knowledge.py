@@ -111,6 +111,24 @@ DEFAULT_PACKAGES = [
     "GEOquery",
     "rentrez",
     "deSolve",
+    # Bisulfite methylation, cancer genomics, population genetics, cytometry, single-cell
+    # chromatin and regulatory activity, immune repertoires, survival plots
+    "bsseq",
+    "DSS",
+    "DMRcate",
+    "methylKit",
+    "maftools",
+    "DNAcopy",
+    "SNPRelate",
+    "adegenet",
+    "pcadapt",
+    "flowCore",
+    "CATALYST",
+    "Signac",
+    "chromVAR",
+    "decoupleR",
+    "immunarch",
+    "survminer",
 ]
 
 

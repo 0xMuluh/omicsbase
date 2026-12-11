@@ -1,4 +1,5 @@
 cran_packages <- c(
+  "adegenet",
   "AER",
   "broom",
   "broom.mixed",
@@ -34,6 +35,7 @@ cran_packages <- c(
   "harmony",
   "haven",
   "htmltools",
+  "immunarch",
   "ips",
   "janitor",
   "jsonlite",
@@ -56,6 +58,7 @@ cran_packages <- c(
   "pander",
   "parameters",
   "patchwork",
+  "pcadapt",
   "permute",
   "phangorn",
   "pheatmap",
@@ -84,6 +87,7 @@ cran_packages <- c(
   "spdep",
   "stringdist",
   "stringr",
+  "survminer",
   "tibble",
   "tidyr",
   "tidytext",
@@ -225,6 +229,29 @@ bioc_packages <- c(
   "ChIPseeker",
   "DiffBind",
   "GEOquery",
+
+  # Bisulfite methylation sequencing
+  "bsseq",
+  "DSS",
+  "DMRcate",
+  "methylKit",
+
+  # Cancer genomics: mutations and copy number
+  "maftools",
+  "DNAcopy",
+
+  # Population genetics
+  "SNPRelate",
+
+  # Flow and mass cytometry
+  "flowCore",
+  "CATALYST",
+
+  # Single-cell chromatin and regulatory activity
+  # Signac is on CRAN but imports Bioconductor packages, so it installs in this stage.
+  "Signac",
+  "chromVAR",
+  "decoupleR",
 
   # Single-cell data and tools
   "TENxPBMCData",
