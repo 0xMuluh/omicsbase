@@ -29,8 +29,10 @@ count() {  # count(uri): documents in LibreChat.notes, read from inside the data
   docker compose run --rm --no-deps -T --entrypoint mongosh mongodb --quiet "$1" \
     --eval 'db.getSiblingDB("LibreChat").notes.countDocuments()'
 }
-wait_up() { for _ in $(seq 30); do docker compose exec -T mongodb mongosh --quiet --eval 1 >/dev/null 2>&1 && return; sleep 2; done; }
 with_password="mongodb://omicsbase:$PASSWORD@mongodb:27017/LibreChat?authSource=admin"
+# Until the database answers over the data network with the password. A new database first
+# runs a temporary local-only server to create the user, so a local check is not enough.
+wait_up() { for _ in $(seq 30); do count "$with_password" >/dev/null 2>&1 && return; sleep 2; done; }
 
 # An older install: a database made without a password, holding one note.
 setup old
