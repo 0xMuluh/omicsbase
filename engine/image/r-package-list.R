@@ -9,6 +9,7 @@ cran_packages <- c(
   "cluster",
   "cowplot",
   "data.table",
+  "deSolve",
   "dplyr",
   "DT",
   "emmeans",
@@ -67,6 +68,7 @@ cran_packages <- c(
   "readr",
   "readxl",
   "remotes",
+  "rentrez",
   "reshape2",
   "Rfast",
   "rlang",
@@ -216,8 +218,13 @@ bioc_packages <- c(
   "org.Hs.eg.db",
   "org.Mm.eg.db",
 
-  # DNA methylation: 450k probe annotation (depends on minfi, which brings getAnnotation)
+  # Genomic variants, DNA methylation and ChIP-seq peaks, and GEO downloads
+  "VariantAnnotation",
+  "minfi",
   "IlluminaHumanMethylation450kanno.ilmn12.hg19",
+  "ChIPseeker",
+  "DiffBind",
+  "GEOquery",
 
   # Single-cell data and tools
   "TENxPBMCData",

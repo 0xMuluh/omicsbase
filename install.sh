@@ -73,6 +73,8 @@ say "Installing OmicsBase in $DIR"
 for f in docker-compose.yml librechat.yaml reports-gate.Caddyfile import_examples.js .env.example; do
   curl -fsSL "$RAW/$f" -o "$f" || fail "could not download $f from $RAW."
 done
+# Versions released before December 2026 have no database password and no script to add it.
+curl -fsSL "$RAW/enable-mongo-auth.sh" -o enable-mongo-auth.sh 2>/dev/null || rm -f enable-mongo-auth.sh
 # Versions released before December 2026 ran the engine as root and have no script to hand
 # its files over.
 curl -fsSL "$RAW/own-engine-files.sh" -o own-engine-files.sh 2>/dev/null || rm -f own-engine-files.sh
@@ -89,13 +91,20 @@ if [ ! -f .env ]; then
 elif [ -n "$PIN" ]; then
   sed -i.bak "s/^OMICSBASE_VERSION=.*/OMICSBASE_VERSION=$PIN/" .env && rm -f .env.bak
 fi
-for name in OMICSBASE_AUTH_SECRET OMICSBASE_ENGINE_SECRET OMICSBASE_LINK_SECRET MEILI_MASTER_KEY; do
+for name in OMICSBASE_AUTH_SECRET OMICSBASE_ENGINE_SECRET OMICSBASE_LINK_SECRET MEILI_MASTER_KEY MONGO_PASSWORD; do
   if grep -q "^$name=\$" .env; then
     sed -i.bak "s/^$name=\$/$name=$(secret)/" .env && rm -f .env.bak
   elif ! grep -q "^$name=" .env; then
     printf '%s=%s\n' "$name" "$(secret)" >> .env
   fi
 done
+
+# The file-search database keeps the password it was created with: one made before December
+# 2026 has "rag", a new one gets a generated password.
+if ! grep -q '^RAG_DB_PASSWORD=' .env; then
+  if [ -d data/vectordb ]; then value=rag; else value=$(secret); fi
+  printf 'RAG_DB_PASSWORD=%s\n' "$value" >> .env
+fi
 
 # 4. Data folders, created as this user. Reports runs as another user in your group, so the
 #    folders it shares are group-writable.
@@ -131,6 +140,7 @@ other=$(docker ps -a --filter label=com.docker.compose.project=omicsbase \
 [ -z "$other" ] || fail "Docker already has a project called \"omicsbase\", from $other. Nothing was changed. Remove it first (cd $other && docker compose down), then run this again."
 say "Downloading the images (about 8 GB the first time; this can take a while)..."
 docker compose pull || fail "the images could not be downloaded (see the message above). Check that Docker is still running, then run the install command again; it continues where it stopped."
+[ ! -f enable-mongo-auth.sh ] || sh enable-mongo-auth.sh || fail "the database could not be given its password. See: cd $DIR && docker compose logs mongodb"
 [ ! -f own-engine-files.sh ] || sh own-engine-files.sh || fail "the notes engine's files could not be given to your user. See: cd $DIR && docker compose logs engine"
 docker compose up -d || fail "the services did not start. See: cd $DIR && docker compose logs"
 
