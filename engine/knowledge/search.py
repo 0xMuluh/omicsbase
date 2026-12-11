@@ -147,11 +147,14 @@ def search_bioc_knowledge(
                 # Help pages and vignettes come from the installed package, not from a repository
                 # tree; link the package's own page (its DESCRIPTION URL, else Bioconductor's).
                 match['source_url'] = provenance.get('repository') or ''
-            else:
+            elif provenance.get('repository') and provenance.get('commit'):
                 match['source_url'] = f"{provenance['repository']}/blob/{provenance['commit']}/{quote(source_file)}"
-            match['source_commit'] = provenance['commit']
-            match['attribution'] = provenance['attribution']
-            match['license_statements'] = provenance['license_statements']
+            else:
+                # An organisation's own document folder: no repository to link.
+                match['source_url'] = ''
+            match['source_commit'] = provenance.get('commit') or provenance.get('content_sha256', '')
+            match['attribution'] = provenance.get('attribution', '')
+            match['license_statements'] = provenance.get('license_statements', [])
         matches.append(match)
 
         # Build clean markdown excerpt for the LLM
@@ -163,9 +166,12 @@ def search_bioc_knowledge(
                 sec += f"*Source: `{book_slug}/{source_file}`*\n"
             if match.get('url') and match['url'] != match['source_url']:
                 sec += f"*Book page: {match['url']}*\n"
-            sec += f"*Attribution: {provenance['attribution']}*\n"
-            terms = '; '.join(item['statement'] for item in provenance['license_statements'])
-            sec += f"*Source license statements: {terms}*\n\n"
+            if match['attribution']:
+                sec += f"*Attribution: {match['attribution']}*\n"
+            terms = '; '.join(item['statement'] for item in match['license_statements'])
+            if terms:
+                sec += f"*Source license statements: {terms}*\n"
+            sec += "\n"
         else:
             sec += f"*Source: `{book_slug}/{source_file}`*\n\n"
         if prose:
