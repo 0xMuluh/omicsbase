@@ -193,3 +193,72 @@ def test_a_report_gets_one_job_route_even_when_two_launches_race(router, monkeyp
     monkeypatch.setattr(router.time, "time", lambda: later)
     assert post("u1", report) == 201
     server.shutdown()
+
+
+@pytest.fixture
+def gateway():
+    """A stand-in for a job's gateway: records each request and answers like publish.py."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen = []
+
+    class Gateway(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _answer(self, body, kind):
+            seen.append({"method": self.command, "path": self.path,
+                         "key": self.headers.get("X-Session-API-Key"),
+                         "body": self.rfile.read(int(self.headers.get("Content-Length") or 0))})
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            self._answer(json.dumps({"files": [], "rendered_at": 1}).encode(), "application/json")
+
+        def do_POST(self):
+            self._answer(b"PK zip", "application/zip")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.server_address[1], seen
+    server.shutdown()
+
+
+def on_port(router, job, port):
+    routes = router._load(router.ROUTES, {})
+    routes[job]["port"] = port
+    router._save(router.ROUTES, routes)
+
+
+def test_a_report_job_site_is_fetched_from_its_own_report_only(router, gateway):
+    port, seen = gateway
+    route = router.create_route("u1", 1, {"report": "abc", "jobId": "7"})
+    on_port(router, route["route"], port)
+
+    assert router.site_request(route["route"], "u2") is None
+    assert router.site_request(route["route"], "u1").read() == b'{"files": [], "rendered_at": 1}'
+    assert router.site_request(route["route"], "u1", archive=True, exclude=["t.csv"]).read() == b"PK zip"
+
+    listing, archive = seen
+    assert listing["method"] == "GET" and listing["path"] == "/api/omicsbase/report/abc/publish-files"
+    assert archive["method"] == "POST" and archive["path"] == "/api/omicsbase/report/abc/archive"
+    assert archive["body"] == b'{"exclude": ["t.csv"]}'
+    assert {listing["key"], archive["key"]} == {route["session_key"]}
+
+
+def test_report_routes_lists_running_report_jobs_but_not_machines(router, gateway):
+    port, _ = gateway
+    running = router.create_route("u1", 1, {"report": "abc"})
+    on_port(router, running["route"], port)
+    router.create_route("u2", 1, {"report": "def"})  # queued: its tunnel is not up yet
+    machine = router.claim_pairing(router.create_pairing("u3")["code"], "lab-pc")
+    on_port(router, machine["route"], port)
+
+    assert router.report_routes() == [{"route": running["route"], "user": "u1", "report": "abc"}]
+    assert router.site_request(machine["route"], "u3") is None

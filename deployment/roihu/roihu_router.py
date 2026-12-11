@@ -18,6 +18,7 @@ The cookie holds neither the port nor the key.
     roihu_router.py prune          # drop expired routes
 """
 import base64
+import http.client
 import hashlib
 import hmac
 import json
@@ -30,7 +31,7 @@ import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 STATE = Path(os.environ.get("ROIHU_ROUTER_STATE", "/srv/omicsbase/roihu-relay"))
 ROUTES = STATE / "routes.json"
@@ -51,6 +52,8 @@ CHECK_FALLBACK = os.environ.get("ROIHU_ROUTER_CHECK_FALLBACK") == "1"
 # Pairing strings printed by `omicsbase-reports serve` on a user's machine.
 MACHINE_PREFIX = "omicsbase-machine:"
 OPEN_CODE_SECONDS = 600
+# A large report site can take a while to zip on the compute node.
+SITE_TIMEOUT = 300
 PAIRING_SECONDS = 600
 # Browser access to an attached machine, whose route itself does not expire.
 ATTACHED_COOKIE_SECONDS = 12 * 3600
@@ -265,6 +268,39 @@ def user_routes(user):
     mine = [(j, r) for j, r in routes.items() if r["user"] == str(user) and _live(r)]
     mine.sort(key=lambda jr: jr[1]["expires"] or float("inf"), reverse=True)
     return [{"route": j, "expires": r["expires"], "meta": r.get("meta", {}), "connected": connected(j)} for j, r in mine]
+
+
+def _report_job(r):
+    """The report a Roihu job serves, or None: attached and linked machines serve every report."""
+    if r["meta"].get("kind") in ("attached", "linked"):
+        return None
+    return r["meta"].get("report")
+
+
+def report_routes():
+    """Every live Roihu job that serves one report, for OmicsBase to keep a copy of its site."""
+    routes = _load(ROUTES, {})
+    return [{"route": j, "user": r["user"], "report": _report_job(r)}
+            for j, r in routes.items() if _live(r) and _report_job(r) and _listening(r["port"])]
+
+
+def site_request(job, user, archive=False, exclude=()):
+    """Ask a job's gateway for its report's rendered site: the file list, or with `archive` a
+    zip without `exclude`. Returns the open response, or None when the route is not a live
+    report job of `user`. Only the job's own report is asked for."""
+    r = _owned(_load(ROUTES, {}), job, user)
+    report = r and _report_job(r)
+    if not report:
+        return None
+    path = f"/api/omicsbase/report/{quote(report, safe='')}/{'archive' if archive else 'publish-files'}"
+    headers = {"X-Session-API-Key": r["session_key"]}
+    body = None
+    if archive:
+        body = json.dumps({"exclude": [str(p) for p in exclude]}).encode()
+        headers["Content-Type"] = "application/json"
+    conn = http.client.HTTPConnection("127.0.0.1", r["port"], timeout=SITE_TIMEOUT)
+    conn.request("POST" if archive else "GET", path, body=body, headers=headers)
+    return conn.getresponse()
 
 
 def _listening(port):
@@ -499,6 +535,9 @@ class AdminHandler(BaseHTTPRequestHandler):
     PUT    /routes/<id>/expires {"user", "expires"} -> new expiry (Unix time, within 36 h 15 min)
     POST   /routes/<id>/link    {"user"}          -> {"url"}: one-time open link
     GET    /routes/<id>?user=                     -> {"connected"}
+    GET    /report-routes                         -> {"routes": [...]}: live Roihu jobs of every user
+    GET    /routes/<id>/site?user=                -> the job's rendered site: file list
+    POST   /routes/<id>/site?user= {"exclude"}    -> the site as a zip
     DELETE /routes/<id>?user=
     """
 
@@ -528,6 +567,22 @@ class AdminHandler(BaseHTTPRequestHandler):
         except ValueError:
             return {}
 
+    def _site(self, job, user, archive=False, exclude=()):
+        """Pass the job gateway's answer on as it comes, a large zip included."""
+        try:
+            res = site_request(job, user, archive, exclude)
+        except OSError:
+            return self._reply(502, {"error": "the session did not answer"})
+        if res is None:
+            return self._reply(404)
+        self.send_response(res.status)
+        for name in ("Content-Type", "Content-Length"):
+            if res.getheader(name):
+                self.send_header(name, res.getheader(name))
+        self.end_headers()
+        while chunk := res.read(1 << 16):
+            self.wfile.write(chunk)
+
     def _parts(self):
         url = urlsplit(self.path)
         return url.path.strip("/").split("/"), parse_qs(url.query).get("user", [None])[0]
@@ -535,7 +590,7 @@ class AdminHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._authorised():
             return
-        parts, _ = self._parts()
+        parts, user = self._parts()
         body = self._body()
         if parts == ["routes"]:
             hours = body.get("hours")
@@ -573,6 +628,8 @@ class AdminHandler(BaseHTTPRequestHandler):
         if len(parts) == 3 and parts[0] == "users" and parts[2] == "sign-out":
             sign_out(parts[1])
             return self._reply(204)
+        if len(parts) == 3 and parts[0] == "routes" and parts[2] == "site" and user:
+            return self._site(parts[1], user, archive=True, exclude=body.get("exclude") or [])
         if len(parts) == 3 and parts[0] == "routes" and parts[2] == "link":
             url = open_link(parts[1], body.get("user"))
             return self._reply(200, {"url": url}) if url else self._reply(404)
@@ -598,6 +655,10 @@ class AdminHandler(BaseHTTPRequestHandler):
         parts, user = self._parts()
         if parts == ["routes"] and user:
             return self._reply(200, {"routes": user_routes(user)})
+        if parts == ["report-routes"]:
+            return self._reply(200, {"routes": report_routes()})
+        if len(parts) == 3 and parts[0] == "routes" and parts[2] == "site" and user:
+            return self._site(parts[1], user)
         if len(parts) == 2 and parts[0] == "routes" and user:
             up = connected(parts[1], user)
             return self._reply(200, {"connected": up}) if up is not None else self._reply(404)
