@@ -10,7 +10,9 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parent / "knowledge.db"
+# KNOWLEDGE_DB: an index with an organisation's own sources added (scripts/setup_knowledge.py
+# --add-to), used instead of the one in the image.
+DEFAULT_DB_PATH = Path(os.environ.get("KNOWLEDGE_DB") or Path(__file__).resolve().parent / "knowledge.db")
 
 ENGLISH_STOPWORDS = {
     "a", "about", "above", "after", "again", "against", "all", "am", "an", "and", "any", "are",

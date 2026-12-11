@@ -50,6 +50,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libtiff-dev \
     mafft \
     iqtree \
+    poppler-utils \
   && rm -rf /var/lib/apt/lists/*
 
 # R packages, in one layer per source so a failed later stage reuses the earlier ones.
