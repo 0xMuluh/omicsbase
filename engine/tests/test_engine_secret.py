@@ -60,9 +60,20 @@ class EngineSecretTests(unittest.TestCase):
         for base, secure in (("http://localhost:8001", False), ("https://omics.example.org/omics-engine", True)):
             env = {"OMICSBASE_ENGINE_SECRET": ENGINE, "BASE_URL": base}
             with patch.dict(os.environ, env):
-                res = client.get(url, params={"token": project_token(ENGINE)})
+                res = client.get(url, headers={"Authorization": f"Bearer {project_token(ENGINE)}"})
                 self.assertEqual(res.status_code, 200)
                 self.assertEqual("secure" in res.headers["set-cookie"].lower(), secure)
+
+    def test_a_project_token_in_the_address_is_not_accepted(self):
+        # A token in a URL ends up in logs, browser history and Referer headers.
+        client = TestClient(server.app)
+        with patch.dict(os.environ, {"OMICSBASE_ENGINE_SECRET": ENGINE}):
+            token = project_token(ENGINE)
+            for name in ("token", "ticket"):
+                res = client.get(f"/projects/{PROJECT}/_site/index.html?{name}={token}")
+                self.assertEqual(res.status_code, 401)
+            res = client.get(f"/projects/{PROJECT}/_site/index.html", headers={"Authorization": f"Bearer {token}"})
+            self.assertNotEqual(res.status_code, 401)
 
 
 if __name__ == "__main__":

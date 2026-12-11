@@ -24,7 +24,7 @@ from engine.kernel.executor import execute_note_cell
 from engine.kernel.sandbox import confined_command
 from engine.kernel.note_kernel import (
     DONE_PREFIX, EXECUTE_LOCK_NAME, PID_FILE_NAME, REQUEST_FILE_NAME, R_START_SECONDS, START_LOCK_NAME,
-    WORKSPACE_BAD_SUFFIX, save_all_kernels, start_reaper,
+    WORKSPACE_BAD_SUFFIX, kill_note_kernel, save_all_kernels, start_reaper,
 )
 from engine.knowledge.book_refs import log_lookups
 from engine.knowledge.search import search_bioc_knowledge
@@ -32,6 +32,8 @@ from engine import literature
 from engine import note_pods, note_workers
 
 PROJECTS_DIR = os.environ.get("PROJECTS_DIR", "/app/projects")
+# Reports' folders, users/<user id>/<report>/, beside the notes' folders.
+REPORTS_DIR_NAME = "users"
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:8001")
 # Shared with LibreChat only; falls back to the Reports secret when not set separately.
 INTERNAL_SECRET = os.environ.get("OMICSBASE_ENGINE_SECRET") or os.environ.get("OMICSBASE_AUTH_SECRET", "")
@@ -536,14 +538,14 @@ def _resolve_project_dir(project_id: str) -> str:
     direct = os.path.join(PROJECTS_DIR, project_id)
     if os.path.isdir(direct):
         return direct
-    users_root = os.path.join(PROJECTS_DIR, "users")
+    users_root = os.path.join(PROJECTS_DIR, REPORTS_DIR_NAME)
     if os.path.isdir(users_root):
         for user_dir in os.listdir(users_root):
             candidate = os.path.join(users_root, user_dir, project_id)
             if os.path.isdir(candidate):
                 try:
                     if not os.path.exists(direct) and not os.path.islink(direct):
-                        rel_target = os.path.join("users", user_dir, project_id)
+                        rel_target = os.path.join(REPORTS_DIR_NAME, user_dir, project_id)
                         os.symlink(rel_target, direct)
                 except Exception:
                     pass
@@ -860,8 +862,46 @@ async def handle_copy_note(request: Request):
     return JSONResponse({"success": True, "copied": True})
 
 
+async def _remove_folder(folder: Path) -> bool:
+    if not folder.is_dir() or folder.is_symlink():
+        return False
+    await asyncio.to_thread(shutil.rmtree, folder)
+    return True
+
+
+async def handle_delete_note(request: Request):
+    """Delete a note's folder: its code, results, figures, uploaded files and saved R session.
+    Its R session in this engine is stopped first, unsaved; one in a worker pod ends at its
+    idle time, with nowhere left to save. A note without a folder is already deleted."""
+    if not _internal_caller(request):
+        return JSONResponse({"success": False, "error": "Unauthorized"}, status_code=401)
+    thread_id = request.path_params["project_id"]
+    if not _NOTE_ID.match(thread_id) or thread_id == REPORTS_DIR_NAME:
+        return JSONResponse({"success": False, "error": "Invalid note id"}, status_code=400)
+    await asyncio.to_thread(kill_note_kernel, _note_dir(thread_id))
+    deleted = await _remove_folder(Path(PROJECTS_DIR) / thread_id)
+    return JSONResponse({"success": True, "deleted": deleted})
+
+
+async def handle_delete_user_reports(request: Request):
+    """Delete a user's Reports folders (users/<user id>/), as when the account is deleted."""
+    if not _internal_caller(request):
+        return JSONResponse({"success": False, "error": "Unauthorized"}, status_code=401)
+    user_id = request.path_params["user_id"]
+    if not _NOTE_ID.match(user_id):
+        return JSONResponse({"success": False, "error": "Invalid user id"}, status_code=400)
+    # With the links to them that _resolve_project_dir made beside the notes.
+    for link in Path(PROJECTS_DIR).iterdir():
+        if link.is_symlink() and Path(os.readlink(link)).parts[:2] == (REPORTS_DIR_NAME, user_id):
+            link.unlink()
+    deleted = await _remove_folder(Path(PROJECTS_DIR) / REPORTS_DIR_NAME / user_id)
+    return JSONResponse({"success": True, "deleted": deleted})
+
+
 app.add_route("/api/projects/{project_id}/data/{filename}", handle_put_data_file, methods=["PUT", "HEAD"])
 app.add_route("/api/projects/{project_id}/copy", handle_copy_note, methods=["POST"])
+app.add_route("/api/projects/{project_id}", handle_delete_note, methods=["DELETE"])
+app.add_route("/api/users/{user_id}/reports", handle_delete_user_reports, methods=["DELETE"])
 
 # Book search over HTTP, for OmicsBase itself.
 async def handle_knowledge_search(request: Request):

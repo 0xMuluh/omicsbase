@@ -55,10 +55,9 @@ class ProjectAccess(BaseHTTPMiddleware):
         token = None
         if project_id is not None:
             trusted = internal_caller(request)
+            # Never from the address: a token in a URL ends up in logs, history and Referer headers.
             token = (
-                request.query_params.get('token')
-                or request.query_params.get('ticket')
-                or request.headers.get('authorization', '').replace('Bearer ', '').strip()
+                request.headers.get('authorization', '').replace('Bearer ', '').strip()
                 or request.cookies.get('omicsbase_project_' + project_id, '')
             )
             if not trusted and not verify_project(token, project_id):

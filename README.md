@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://omicsbase.utu.fi"><img alt="Open OmicsBase" src="https://img.shields.io/badge/open-omicsbase.utu.fi-0b7285?style=for-the-badge"></a>
+  <a href="https://omicsbase.utu.fi"><img alt="Open OmicsBase" src="https://img.shields.io/badge/open-OmicsBase-0b7285?style=for-the-badge"></a>
   <a href="#examples"><img alt="300+ example notes" src="https://img.shields.io/badge/examples-300%2B_notes-2f9e44?style=for-the-badge"></a>
   <a href="https://bioconductor.org"><img alt="Bioconductor" src="https://img.shields.io/badge/Bioconductor-3.23-1a5f7a?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-495057?style=for-the-badge"></a>
@@ -36,7 +36,7 @@
 
 OmicsBase is an open-source AI workspace for omics analysis in R and Bioconductor. In a **note**, the agent answers your question with R code that has already run, and the note keeps the code with its output and figures. For larger projects, **Reports** runs an agent in a job on the CSC Roihu supercomputer, with command-line tools for raw sequencing data and Quarto for the report.
 
-Use it at [omicsbase.utu.fi](https://omicsbase.utu.fi) with a university account through Haka or eduGAIN, or with Google.
+[Use it online](https://omicsbase.utu.fi) with a university account through Haka or eduGAIN, or with Google.
 
 | | |
 | --- | --- |
@@ -90,7 +90,7 @@ Needs a CSC account and a project with Roihu access. Without Roihu, choose **Use
 
 ## Getting started
 
-Open **[omicsbase.utu.fi](https://omicsbase.utu.fi)** and sign in with your university account through Haka or eduGAIN, or with Google. The [guides](https://omicsbase.utu.fi/docs/) walk you through your first note, adding data, sharing and Reports.
+**[Open OmicsBase](https://omicsbase.utu.fi)** and sign in with your university account through Haka or eduGAIN, or with Google. The [guides](https://omicsbase.utu.fi/docs/) walk you through your first note, adding data, sharing and Reports.
 
 ### On your own machine
 
@@ -107,9 +107,9 @@ The first account you create is the admin. Bring a model: paste a key from OpenR
 Either half can run on a bigger machine while the install stays on your laptop:
 
 - **Notes:** start the engine on a server and set `ENGINE_URL` in `~/omicsbase/.env`; see [local/engine-server](local/engine-server/README.md).
-- **Reports:** choose **Use my own computer** on the Reports page. It shows one `docker run` command for the other machine. On a local install the connection runs the other way than on omicsbase.utu.fi: the install connects to that machine, so it must accept connections from the install on port 8443. Paste the pairing string it prints, and Reports runs there.
+- **Reports:** choose **Use my own computer** on the Reports page. It shows one `docker run` command for the other machine. On a local install the connection runs the other way than on the online service: the install connects to that machine, so it must accept connections from the install on port 8443. Paste the pairing string it prints, and Reports runs there.
 
-Guides for using, running and developing OmicsBase: [omicsbase.utu.fi/docs](https://omicsbase.utu.fi/docs/). To work on OmicsBase itself, start with [How OmicsBase fits together](https://omicsbase.utu.fi/docs/develop/architecture.html).
+[Guides](https://omicsbase.utu.fi/docs/) for using, running and developing OmicsBase. To work on OmicsBase itself, start with [How OmicsBase fits together](https://omicsbase.utu.fi/docs/develop/architecture.html).
 
 ```bash
 git clone --recurse-submodules https://github.com/0xMuluh/omicsbase.git
@@ -146,7 +146,5 @@ OmicsBase builds on open-source AI and bioinformatics projects. See [UPSTREAM.md
 If OmicsBase helps your work, give it a ⭐
 
 [Documentation](https://omicsbase.utu.fi/docs/) • [Issue Feedback](https://github.com/0xMuluh/omicsbase/issues)
-
-Developed by [Turku Data Science](https://datascience.utu.fi), University of Turku
 
 </div>
