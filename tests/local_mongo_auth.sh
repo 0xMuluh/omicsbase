@@ -39,13 +39,16 @@ setup old
 docker run -d --name omicsbase-test-old-mongo --user "$(id -u):$(id -g)" \
   -v "$PWD/data/mongodb:/data/db" mongo:8.0.20 mongod --noauth --bind_ip_all >/dev/null
 for _ in $(seq 30); do docker exec omicsbase-test-old-mongo mongosh --quiet --eval 1 >/dev/null 2>&1 && break; sleep 2; done
-docker exec omicsbase-test-old-mongo mongosh --quiet --eval 'db.getSiblingDB("LibreChat").notes.insertOne({title: "kept"})' >/dev/null
-docker rm -f omicsbase-test-old-mongo >/dev/null
+docker exec omicsbase-test-old-mongo mongosh --quiet \
+  --eval 'db.getSiblingDB("LibreChat").notes.insertOne({title: "kept"}, {writeConcern: {w: 1, j: true}})' >/dev/null
+docker stop omicsbase-test-old-mongo >/dev/null  # a clean shutdown, as Compose stops it
+docker rm omicsbase-test-old-mongo >/dev/null
 
 sh enable-mongo-auth.sh
 test -f data/.mongodb-auth
 docker compose up -d mongodb >/dev/null && wait_up
-[ "$(count "$with_password")" = 1 ] || { echo "FAIL: the older install's note is not readable with the password"; exit 1; }
+n=$(count "$with_password")
+[ "$n" = 1 ] || { echo "FAIL: the older install's note is not readable with the password (count: $n)"; exit 1; }
 if count "mongodb://mongodb:27017/LibreChat" >/dev/null 2>&1; then
   echo "FAIL: the database answers without the password"; exit 1
 fi
