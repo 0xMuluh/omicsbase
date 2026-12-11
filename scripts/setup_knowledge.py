@@ -96,16 +96,19 @@ def import_documents(book, sources):
         for f in files:
             relative = f.relative_to(folder)
             suffix = f.suffix.lower()
-            out = stage / relative
+            # The indexer reads Quarto and R Markdown files; Markdown is valid Quarto, and the
+            # original name stays in front, so sop.md and sop.docx do not collide.
+            indexed_as_is = f.name.endswith(('.qmd', '.Qmd', '.Rmd'))
+            out = stage / (relative if indexed_as_is else relative.with_name(relative.name + '.qmd'))
             out.parent.mkdir(parents=True, exist_ok=True)
             if suffix in TEXT_SUFFIXES:
                 shutil.copyfile(f, out)
             elif suffix == '.pdf':
-                out.with_suffix('.md').write_text(pdf_to_markdown(f, f.stem), encoding='utf-8')
+                out.write_text(pdf_to_markdown(f, f.stem), encoding='utf-8')
             else:
                 result = subprocess.run(
                     [*pandoc_command(), '--from', PANDOC_SUFFIXES[suffix], '--to', 'gfm', '--wrap', 'none',
-                     str(f), '--output', str(out.with_suffix('.md'))], capture_output=True, text=True)
+                     str(f), '--output', str(out)], capture_output=True, text=True)
                 if result.returncode:
                     raise RuntimeError(f'pandoc failed for {relative}: {result.stderr.strip()}')
         stage.rename(target)
