@@ -151,7 +151,8 @@ services:
       - OH_ENABLE_VSCODE=false
       # No provider keys: each user adds their own in Reports' settings.
     volumes:
-      - ./data/projects:/projects
+      # Only the report folders: notes stay with the app and the engine.
+      - ./data/projects/users:/projects/users
       - ./data/reports:/home/openhands/.openhands
 
   # "Use my own computer": each user's Reports on a machine of their own. Keeps the users'

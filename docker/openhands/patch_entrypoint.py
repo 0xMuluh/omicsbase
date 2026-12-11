@@ -70,9 +70,9 @@ def use_agent_venv(script: str) -> str:
 
 
 def patch(script: str) -> str:
-    # Project folders are shared with the engine, which runs as another user.
+    # Report folders are shared with the engine, which runs as another user in the same group.
     script = _insert_after(script, "log() { printf '[agent-canvas] %s\\n' \"$*\"; }\n",
-                           "# OmicsBase: files in shared project folders stay writable for the engine.\numask 000\n")
+                           "# OmicsBase: report files stay writable for the engine, in the same group.\numask 002\n")
     return add_gateway(use_agent_venv(script))
 
 

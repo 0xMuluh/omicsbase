@@ -48,10 +48,8 @@ COPY patch_entrypoint.py /tmp/patch_entrypoint.py
 RUN python3 /tmp/patch_entrypoint.py /opt/agent-canvas/entrypoint.sh \
     && chmod +x /opt/agent-canvas/entrypoint.sh && rm /tmp/patch_entrypoint.py
 
-# 5. Create openhands user (UID 10001) and configure passwordless sudo
+# 5. The openhands user (UID 10001), without sudo: the agent's shell runs as this user.
 RUN id -u openhands >/dev/null 2>&1 || useradd -u 10001 -m -s /bin/bash openhands \
-    && usermod -aG sudo openhands \
-    && echo "openhands ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers \
     && mkdir -p /projects /home/openhands/.openhands \
     && chown -R openhands:openhands /projects /home/openhands /opt/agent-canvas
 
