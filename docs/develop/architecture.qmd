@@ -155,6 +155,14 @@ The container sees only the report folders (`data/projects/users`), not the note
 
 If the engine runs on another machine, give it its own `OMICSBASE_ENGINE_SECRET`. That machine then never holds the Reports secret.
 
+Tickets and tokens travel only in headers, cookies and request bodies. The engine and the Reports gateway refuse them in a URL, where they would end up in logs, browser history and `Referer` headers.
+
+## Deleting notes and accounts {#deletion}
+
+Deleting a note also deletes its cells, code revisions, runs and outputs from the database, and LibreChat asks the engine (`DELETE /api/projects/<note>`) to delete the note's folder: code, results, figures, uploaded files and the saved R session. The note's R session in that engine stops first, without saving. A session in a worker pod ends at its idle time, with no folder left to save to.
+
+Deleting an account does the same for every note of the account, including notes with uploads and no cells, and deletes its Reports folders (`DELETE /api/users/<user>/reports`). This runs before the rest of the account is erased. If the engine cannot be reached, the account stays, and deleting it again finds every note.
+
 ## Where things run in production {#production}
 
 - **A CSC cPouta VM** serves `omicsbase.utu.fi`. Docker Compose runs LibreChat, MongoDB, Meilisearch, the file-search services, the admin panel and the fallback engine. Caddy, the router and the relay run outside Compose.

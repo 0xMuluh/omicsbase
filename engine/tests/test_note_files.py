@@ -156,6 +156,37 @@ class NoteFileTests(unittest.TestCase):
                                headers={"X-Internal-Secret": SECRET})
         self.assertEqual(bad.status_code, 400)
 
+    def delete(self, path, secret=SECRET):
+        return self.client.delete(path, headers={"X-Internal-Secret": secret})
+
+    def test_deleting_a_note_removes_its_folder(self):
+        self.put("note1", "counts.tsv", b"1")
+        (self.root / "note1" / "runs").mkdir()
+        (self.root / "note2").mkdir()
+        self.assertEqual(self.delete("/api/projects/note1", secret="wrong").status_code, 401)
+        self.assertTrue((self.root / "note1").exists())
+        self.assertEqual(self.delete("/api/projects/note1").json(), {"success": True, "deleted": True})
+        self.assertFalse((self.root / "note1").exists())
+        self.assertTrue((self.root / "note2").exists())
+        # Deleting again, or a note that never ran, succeeds with nothing to remove.
+        self.assertEqual(self.delete("/api/projects/note1").json(), {"success": True, "deleted": False})
+        # The Reports tree is not a note.
+        (self.root / "users").mkdir()
+        self.assertEqual(self.delete("/api/projects/users").status_code, 400)
+        self.assertTrue((self.root / "users").exists())
+
+    def test_deleting_a_users_reports_removes_their_folders_and_links_only(self):
+        for user in ("alice", "bob"):
+            (self.root / "users" / user / f"report-{user}").mkdir(parents=True)
+            os.symlink(os.path.join("users", user, f"report-{user}"), self.root / f"report-{user}")
+        self.assertEqual(self.delete("/api/users/alice/reports", secret="wrong").status_code, 401)
+        self.assertEqual(self.delete("/api/users/alice/reports").json(), {"success": True, "deleted": True})
+        self.assertFalse((self.root / "users" / "alice").exists())
+        self.assertFalse(os.path.lexists(self.root / "report-alice"))
+        self.assertTrue((self.root / "users" / "bob" / "report-bob").is_dir())
+        self.assertTrue((self.root / "report-bob").is_symlink())
+        self.assertIn(self.delete("/api/users/..%2Fbob/reports").status_code, (400, 404))
+
 
 if __name__ == "__main__":
     unittest.main()

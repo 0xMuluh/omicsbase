@@ -771,6 +771,21 @@ def kill_kernel(handle: KernelHandle) -> None:
             pass
 
 
+def kill_note_kernel(project_dir: str) -> None:
+    """Stop a note's R session in this process without saving it, as when the note is deleted."""
+    with _registry_lock:
+        handle = _kernels.get(project_dir)
+    if handle is None:
+        try:
+            pid = int((_kernel_root(project_dir) / PID_FILE_NAME).read_text().strip())
+        except (ValueError, OSError):
+            return
+        if not (_pid_alive(pid) and _works_in(pid, project_dir)):
+            return
+        handle = KernelHandle(project_dir, pid)
+    kill_kernel(handle)
+
+
 def _try_lock_idle(handle: KernelHandle):
     """The note's execute lock if no cell is running, else None. Held, no cell can start."""
     lock = open(_kernel_root(handle.project_dir) / EXECUTE_LOCK_NAME, "a+")
