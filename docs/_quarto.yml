@@ -75,7 +75,7 @@ website:
           - develop/production.qmd
       - changelog.qmd
   page-footer:
-    left: "OmicsBase · [Turku Data Science](https://datascience.utu.fi), University of Turku"
+    left: "OmicsBase · open source · [GitHub](https://github.com/0xMuluh/omicsbase)"
     right: "[MIT licence](https://github.com/0xMuluh/omicsbase/blob/main/LICENSE)"
 
 format:
