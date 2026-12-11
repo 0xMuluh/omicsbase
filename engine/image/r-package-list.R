@@ -251,7 +251,6 @@ bioc_packages <- c(
   # Signac is on CRAN but imports Bioconductor packages, so it installs in this stage.
   "Signac",
   "chromVAR",
-  "decoupleR",
 
   # Single-cell data and tools
   "TENxPBMCData",
@@ -311,5 +310,7 @@ github_packages <- c(
   "GraceYoon/SPRING",
   "RforMassSpectrometry/MsIO",
   "RforMassSpectrometry/RuSirius",
-  "himelmallick/IntegratedLearner"
+  "himelmallick/IntegratedLearner",
+  # Not in the Bioconductor 3.24 repository: it installs there but fails R CMD check.
+  "saezlab/decoupleR"
 )
