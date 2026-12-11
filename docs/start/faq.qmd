@@ -56,7 +56,7 @@ Bioconductor 3.24, with the R version that goes with it. To see the exact versio
 
 ## Which packages are installed? {#packages}
 
-Over 200 R packages for omics analysis, plus the packages they depend on. They include mia, miaViz and miaTime for microbiome data, DESeq2, edgeR and limma for gene expression, scater for single-cell data, SpatialExperiment for spatial data, LimROTS, MaAsLin3 and ANCOM-BC for comparing groups, and data packages such as curatedMetagenomicData, MGnifyR, scRNAseq and STexampleData.
+Over 200 R packages for omics analysis, plus the packages they depend on. They include mia, miaViz and miaTime for microbiome data, DESeq2, edgeR and limma for gene expression, scater for single-cell data, SpatialExperiment for spatial data, VariantAnnotation, minfi, ChIPseeker and DiffBind for variants, DNA methylation and ChIP-seq peaks, LimROTS, MaAsLin3 and ANCOM-BC for comparing groups, and data packages such as curatedMetagenomicData, MGnifyR, scRNAseq and STexampleData.
 
 To check one package, ask the agent: `Is the package <name> installed?`
 

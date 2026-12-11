@@ -103,6 +103,14 @@ DEFAULT_PACKAGES = [
     "QFeatures",
     "PSMatch",
     "MSnbase",
+    # Genomic variants, DNA methylation, ChIP-seq peaks, GEO and NCBI downloads, ODE models
+    "VariantAnnotation",
+    "minfi",
+    "ChIPseeker",
+    "DiffBind",
+    "GEOquery",
+    "rentrez",
+    "deSolve",
 ]
 
 
