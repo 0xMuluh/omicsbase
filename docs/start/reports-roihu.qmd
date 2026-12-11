@@ -213,13 +213,14 @@ Your files are stored in your CSC project's scratch folder on Roihu:
 ├── images/                 the Reports software, shared by project members
 └── users/<your-csc-username>/
     ├── projects/           your reports, one folder per report
-    ├── home/               the agent's settings and conversations
+    ├── sessions/           each report's agent home: its conversations and history
+    ├── home/               settings and saved secrets that new reports start from
     └── logs/               what the job printed, useful when something fails
 ```
 
 Other members of the project cannot read your folder. The agent can, while your session runs. Your reports, agent settings and conversations are kept between sessions.
 
-Of Roihu's three disk areas, the agent reaches only part of one. In scratch it sees `users/<your-csc-username>/` in the project you chose: `home/` is its home folder and `projects/` is its `/projects`. It cannot see the rest of the project's scratch, other members' folders or your other projects. Your own home folder (`/users/<your-csc-username>`) and the project's `/projappl` are not available to it. It can also use CSC's software under `/appl` and read the CSC datasets under `/dataset` that your account may read. Your CSC access token is not passed to the agent.
+Of Roihu's three disk areas, the agent reaches only part of one. In scratch it sees one report: `projects/<report>/` and that report's home folder in `sessions/<report>/home/`. A new report's home starts with your settings and saved secrets only, so the agent sees no other report's files, conversations or history. It cannot see the rest of the project's scratch, other members' folders or your other projects. Your own home folder (`/users/<your-csc-username>`) and the project's `/projappl` are not available to it. It can also use CSC's software under `/appl` and read the CSC datasets under `/dataset` that your account may read. Your CSC access token is not passed to the agent.
 
 To download or upload files without a session, use the file browser of the [Roihu web interface](https://docs.csc.fi/supercomputing/webinterface/) at [www.roihu.csc.fi](https://www.roihu.csc.fi).
 
