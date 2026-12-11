@@ -26,6 +26,12 @@ The command fetches exact commits from public repositories into `.knowledge/sour
 
 Use `--output /path/to/knowledge.db` for a separate index, or `--cache-dir /path/to/cache` for a different download location. Downloads and generated databases remain outside Git and Docker build contexts. The current deployment mounts the engine directory, so a database installed there is available without rebuilding the image.
 
+## An organisation's own sources
+
+`--extra-sources FILE` adds sources listed in a JSON file (`{"books": [{"slug", "title", "path"}]}`, or `"repository"` and `"commit"` in place of `path`). A folder is indexed as Quarto, R Markdown and Markdown, with Word, OpenDocument, RTF, EPUB and HTML converted by pandoc and PDF by `pdftotext` (one section per page); hidden files are skipped. Repository addresses with a user name or password are refused, so private repositories are fetched with this machine's own Git credentials.
+
+With `--add-to INDEX`, the sources are added to a copy of an existing index (for example the one in the engine image, or one from `scripts/fetch_knowledge_db.py`) without fetching the books again; a source added before is replaced. Without it, they are indexed with the books in a full build. The engine reads the index named in `KNOWLEDGE_DB`, if set. The self-hosting docs ("Your own methods in the book search") give the commands for an installed OmicsBase.
+
 ## Section links and the function map
 
 The index also holds each section's web address (`sections`) and the functions used in each book section (`function_sections`, read by the book badge on R cells). Three optional steps, run where R and network access are available:
