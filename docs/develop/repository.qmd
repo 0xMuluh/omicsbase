@@ -62,8 +62,8 @@ The outer repository stores only the exact commit of each submodule.
 
 | Folder | Fork | Upstream project | Branch we work on |
 | --- | --- | --- | --- |
-| `librechat/` | [0xMuluh/LibreChat](https://github.com/0xMuluh/LibreChat) | [danny-avila/LibreChat](https://github.com/danny-avila/LibreChat) | `chore/librechat-upstream-20261021` |
-| `openhands/` | [0xMuluh/OpenHands](https://github.com/0xMuluh/OpenHands) | [OpenHands/OpenHands](https://github.com/OpenHands/OpenHands) | `chore/openhands-v1.41.0` |
+| `librechat/` | [0xMuluh/LibreChat](https://github.com/0xMuluh/LibreChat) | [danny-avila/LibreChat](https://github.com/danny-avila/LibreChat) | `omicsbase` |
+| `openhands/` | [0xMuluh/OpenHands](https://github.com/0xMuluh/OpenHands) | [OpenHands/OpenHands](https://github.com/OpenHands/OpenHands) | `omicsbase` |
 
 Our changes are ordinary commits on those branches. There are no patch files.
 

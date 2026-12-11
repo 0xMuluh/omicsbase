@@ -2,7 +2,7 @@
 # image (docker/openhands, frontend from the openhands submodule) on the engine image, then
 # the Roihu layer (deployment/roihu/Dockerfile) on top, and check it with
 # deployment/roihu/check_image.sh. On pull requests it pushes nothing. A tag
-# reports-<image tag> (reports-v1.49.0-roihu11) pushes ghcr.io/0xmuluh/omicsbase-reports:<image tag>;
+# reports-<image tag> (reports-v1.53.0-roihu1) pushes ghcr.io/0xmuluh/omicsbase-reports:<image tag>;
 # a manual run pushes when asked. After a push, reports-sif.yml publishes the image's
 # Apptainer file as <image tag>-sif for Roihu (docs/develop/production.qmd#roihu-image).
 name: Reports image
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Image tag, such as v1.49.0-roihu11
+        description: Image tag, such as v1.53.0-roihu1
         required: true
       engine:
         description: Engine image to build on (empty = ENGINE_IMAGE below)
