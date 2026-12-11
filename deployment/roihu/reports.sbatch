@@ -25,9 +25,8 @@ mkdir -p "$state/home" "$state/projects"
 
 # One report per session: its own folder only, and a home of its own so that sessions running
 # at the same time never share OpenHands settings, history or databases. A new report home
-# starts as a copy of the shared one (settings, saved secrets and earlier conversations), but
-# without the automation service's data: copied, its scheduled automations would run in
-# every session.
+# starts with the shared home's settings, saved secrets and tool configuration only: earlier
+# conversations, agent histories and working folders belong to other reports.
 report=${REPORTS_REPORT:-}
 home=$state/home
 mounts=(--bind "$state/projects:/projects")
@@ -40,12 +39,14 @@ if [ -n "$report" ]; then
   home=$state/sessions/$report/home
   if [ ! -d "$home" ]; then
     mkdir -p "$home.new"
-    if command -v rsync > /dev/null; then
-      rsync -a --exclude=/.cache --exclude=/.openhands/automation "$state/home/" "$home.new/"
-    else
-      cp -a "$state/home/." "$home.new/"
-      rm -rf "$home.new/.cache" "$home.new/.openhands/automation"
-    fi
+    for keep in .openhands/settings.json .openhands/secrets.json \
+      .openhands/agent-canvas/secret-key.txt .openhands/profiles .openhands/agent-profiles \
+      .openhands/meta-profiles .openhands/provider-connections .config privatemodules; do
+      if [ -e "$state/home/$keep" ]; then
+        mkdir -p "$home.new/$(dirname "$keep")"
+        cp -a "$state/home/$keep" "$home.new/$keep"
+      fi
+    done
     mv "$home.new" "$home"
   fi
   mounts=(--bind "$state/projects/$report:/projects/$report")
