@@ -36,6 +36,10 @@ BASE_URL = os.environ.get("BASE_URL", "http://localhost:8001")
 # Shared with LibreChat only; falls back to the Reports secret when not set separately.
 INTERNAL_SECRET = os.environ.get("OMICSBASE_ENGINE_SECRET") or os.environ.get("OMICSBASE_AUTH_SECRET", "")
 CELL_TIMEOUT_SECONDS = 600
+# The longest a caller may let one cell run, and the largest file a note accepts. OmicsBase
+# asks for 3 or 10 minutes per cell, and LibreChat caps uploads at 512 MB.
+CELL_TIMEOUT_MAX_SECONDS = int(os.environ.get("CELL_TIMEOUT_MAX_SECONDS", "3600"))
+MAX_UPLOAD_BYTES = int(os.environ.get("ENGINE_MAX_UPLOAD_BYTES", str(1 << 30)))
 
 logger = logging.getLogger("engine")
 
@@ -178,6 +182,8 @@ def _execute_agent_cell(code, thread_id):
 
 
 def _cancel_path(thread_id, execution_id=None):
+    if not _NOTE_ID.match(str(thread_id)):
+        raise ValueError("Invalid note id")
     if execution_id and (len(execution_id) != 24 or any(c not in "0123456789abcdef" for c in execution_id)):
         raise ValueError("Invalid execution ID")
     name = f"cancel-{execution_id}.flag" if execution_id else "cancel.flag"
@@ -639,9 +645,17 @@ async def handle_execute(request: Request):
 
     code = data.get("code", "")
     thread_id = data.get("thread_id", "default")
-    timeout_seconds = int(data.get("timeout_seconds") or CELL_TIMEOUT_SECONDS)
-    if not code.strip():
+    try:
+        timeout_seconds = int(data.get("timeout_seconds") or CELL_TIMEOUT_SECONDS)
+    except (TypeError, ValueError):
+        timeout_seconds = 0
+    if not 1 <= timeout_seconds <= CELL_TIMEOUT_MAX_SECONDS:
+        return JSONResponse({"success": False, "error": f"timeout_seconds must be 1 to {CELL_TIMEOUT_MAX_SECONDS}"},
+                            status_code=400)
+    if not isinstance(code, str) or not code.strip():
         return JSONResponse({"success": False, "error": "Code cannot be empty"}, status_code=400)
+    if not _NOTE_ID.match(str(thread_id)):
+        return JSONResponse({"success": False, "error": "Invalid note id"}, status_code=400)
 
     execution_id = data.get("execution_id")
     if data.get("wait") is False:
@@ -676,7 +690,7 @@ async def handle_execution_status(request: Request):
         offset = max(0, int(request.query_params.get("offset") or 0))
         _cancel_path(thread_id, execution_id)
     except ValueError:
-        return JSONResponse({"success": False, "error": "Invalid execution ID or offset"}, status_code=400)
+        return JSONResponse({"success": False, "error": "Invalid note id, execution ID or offset"}, status_code=400)
     status = await asyncio.to_thread(_execution_status, thread_id, execution_id, offset)
     if status is None:
         return JSONResponse({"success": False, "error": "Unknown execution"}, status_code=404)
@@ -691,7 +705,10 @@ async def handle_cancel(request: Request):
     except Exception:
         return JSONResponse({"success": False, "error": "Invalid JSON body"}, status_code=400)
     thread_id = data.get("thread_id", "default")
-    flag = Path(_cancel_path(thread_id, data.get("execution_id")))
+    try:
+        flag = Path(_cancel_path(thread_id, data.get("execution_id")))
+    except ValueError as err:
+        return JSONResponse({"success": False, "error": str(err)}, status_code=400)
     flag.parent.mkdir(parents=True, exist_ok=True)
     flag.write_text("1", encoding="utf-8")
     return JSONResponse({"success": True, "thread_id": thread_id})
@@ -768,11 +785,22 @@ async def handle_put_data_file(request: Request):
         owner = _data_owner(data_dir, filename)
         mine = "none" if owner is None else "self" if owner == file_id else "other"
         return Response(status_code=200, headers={"X-Data-Owner": mine} if file_id else None)
+    too_large = JSONResponse({"success": False, "error": f"Files over {MAX_UPLOAD_BYTES} bytes are not accepted"},
+                             status_code=413)
+    try:
+        if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
+            return too_large
+    except ValueError:
+        return JSONResponse({"success": False, "error": "Invalid Content-Length"}, status_code=400)
     data_dir.mkdir(parents=True, exist_ok=True)
     partial = data_dir / f".upload-{uuid.uuid4().hex}"
     try:
+        received = 0
         with open(partial, "wb") as handle:
             async for chunk in request.stream():
+                received += len(chunk)
+                if received > MAX_UPLOAD_BYTES:
+                    return too_large
                 handle.write(chunk)
         try:
             os.link(partial, target)
@@ -835,15 +863,18 @@ async def handle_copy_note(request: Request):
 app.add_route("/api/projects/{project_id}/data/{filename}", handle_put_data_file, methods=["PUT", "HEAD"])
 app.add_route("/api/projects/{project_id}/copy", handle_copy_note, methods=["POST"])
 
-# Direct HTTP endpoint for frontend knowledge queries
+# Book search over HTTP, for OmicsBase itself.
 async def handle_knowledge_search(request: Request):
+    if not _internal_caller(request):
+        return JSONResponse({"success": False, "error": "Unauthorized"}, status_code=401)
     q = request.query_params.get("q", "")
     book = request.query_params.get("book", None)
-    limit = int(request.query_params.get("limit", 4))
+    try:
+        limit = int(request.query_params.get("limit", 4))
+    except ValueError:
+        return JSONResponse({"success": False, "error": "Invalid limit"}, status_code=400)
     res = search_bioc_knowledge(query=q, book=book, limit=limit)
-    # Only OmicsBase itself may write to a note's look-up log.
-    if _internal_caller(request):
-        _log_knowledge_lookups(request.query_params.get("thread_id", ""), res)
+    _log_knowledge_lookups(request.query_params.get("thread_id", ""), res)
     return JSONResponse(res)
 
 app.add_route("/api/knowledge/search", handle_knowledge_search, methods=["GET"])

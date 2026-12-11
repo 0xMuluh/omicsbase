@@ -75,6 +75,27 @@ jobs:
               Rscript -e "for (p in c(\"Seurat\", \"clusterProfiler\", \"MicrobiomeStat\", \"mia\", \"MOFA2\", \"IlluminaHumanMethylation450kanno.ilmn12.hg19\")) suppressPackageStartupMessages(library(p, character.only = TRUE))" \
                 -e "stopifnot(reticulate::py_module_available(\"mofapy2\"))" \
                 -e "stopifnot(nrow(getAnnotation(IlluminaHumanMethylation450kanno.ilmn12.hg19)) > 400000)"'
+      # As local/docker-compose.yml runs it: a user without root, no capabilities, and R only
+      # inside the note-folder sandbox. A cell runs, and a write outside its note is refused.
+      - name: Engine runs cells without root, sandbox required
+        run: |
+          mkdir -p ci-engine/projects ci-engine/cache && chmod -R 777 ci-engine
+          docker run -d --name ci-engine --user 1001:1001 --cap-drop ALL --security-opt no-new-privileges:true \
+            -p 127.0.0.1:8001:8001 -e NOTE_SANDBOX=required -e OMICSBASE_ENGINE_SECRET=ci \
+            -e PROJECTS_DIR=/app/projects -e HOME=/app/cache/home -e XDG_CACHE_HOME=/app/cache/xdg \
+            -e R_USER_CACHE_DIR=/app/cache/R -e EXPERIMENT_HUB_CACHE=/app/cache/ExperimentHub \
+            -e ANNOTATION_HUB_CACHE=/app/cache/AnnotationHub \
+            -v "$PWD/ci-engine/projects:/app/projects" -v "$PWD/ci-engine/cache:/app/cache" "$IMAGE"
+          for _ in $(seq 60); do curl -fs http://127.0.0.1:8001/health >/dev/null && break; sleep 2; done
+          code='cat(1 + 1, "\n"); r <- tryCatch({writeLines("x", "/tmp/outside.txt"); "written"}, error = function(e) "refused", warning = function(w) "refused"); cat(r, "\n")'
+          jq -n --arg code "$code" '{code: $code, thread_id: "ci-note", timeout_seconds: 300}' \
+            | curl -fsS --max-time 600 -H "X-Internal-Secret: ci" -H "Content-Type: application/json" \
+                -d @- http://127.0.0.1:8001/api/execute > ci-engine/result.json \
+            || { docker logs ci-engine; exit 1; }
+          jq -r '.stdout // .markdown' ci-engine/result.json
+          jq -e '.success == true and ((.stdout // .markdown) | test("2") and test("refused"))' ci-engine/result.json >/dev/null \
+            || { cat ci-engine/result.json; docker logs ci-engine; exit 1; }
+          docker rm -f ci-engine >/dev/null
       # Notes quote these packages' versions in methods text, so they must be the current
       # Bioconductor release (the 4 Dec engine had mia 1.21.34 and Maaslin2 1.15.1).
       - name: Key packages are the current Bioconductor release

@@ -40,10 +40,10 @@ class ServerLookupTests(unittest.TestCase):
         server.search_bioc_books("alpha diversity", thread_id="note-1")
         self.assertEqual(json.loads(self.log.read_text())["anchor"], "sec-alpha-diversity")
 
-    def test_http_search_logs_for_internal_callers_only(self):
+    def test_http_search_is_for_internal_callers_only(self):
         client = TestClient(server.app)
         response = client.get("/api/knowledge/search", params={"q": "alpha", "thread_id": "note-1"})
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 401)
         self.assertFalse(self.log.exists())
         client.get("/api/knowledge/search", params={"q": "alpha", "thread_id": "note-1"},
                    headers={"X-Internal-Secret": "test-secret"})

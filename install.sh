@@ -73,6 +73,9 @@ say "Installing OmicsBase in $DIR"
 for f in docker-compose.yml librechat.yaml reports-gate.Caddyfile import_examples.js .env.example; do
   curl -fsSL "$RAW/$f" -o "$f" || fail "could not download $f from $RAW."
 done
+# Versions released before December 2026 ran the engine as root and have no script to hand
+# its files over.
+curl -fsSL "$RAW/own-engine-files.sh" -o own-engine-files.sh 2>/dev/null || rm -f own-engine-files.sh
 
 # 3. Settings: generated once and kept on later runs; secrets that a newer version needs
 #    are added to an existing .env.
@@ -128,6 +131,7 @@ other=$(docker ps -a --filter label=com.docker.compose.project=omicsbase \
 [ -z "$other" ] || fail "Docker already has a project called \"omicsbase\", from $other. Nothing was changed. Remove it first (cd $other && docker compose down), then run this again."
 say "Downloading the images (about 8 GB the first time; this can take a while)..."
 docker compose pull || fail "the images could not be downloaded (see the message above). Check that Docker is still running, then run the install command again; it continues where it stopped."
+[ ! -f own-engine-files.sh ] || sh own-engine-files.sh || fail "the notes engine's files could not be given to your user. See: cd $DIR && docker compose logs engine"
 docker compose up -d || fail "the services did not start. See: cd $DIR && docker compose logs"
 
 say "Starting (about a minute)..."

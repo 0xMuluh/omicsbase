@@ -29,6 +29,7 @@ for f in docker-compose.yml Caddyfile .env.example; do
 done
 cp .env.example .env
 chmod 600 .env
+mkdir -p data/projects data/engine-cache
 ```
 
 ## 2. Fill in the server's `.env` {#server-env}
@@ -39,6 +40,7 @@ Open `.env` on the server and set:
 | --- | --- |
 | `ENGINE_DOMAIN` | The server's DNS name, for example `engine.example.org` |
 | `OMICSBASE_ENGINE_SECRET` | The value of `OMICSBASE_ENGINE_SECRET` in `~/omicsbase/.env` on your installation |
+| `UID` and `GID` | The output of `id -u` and `id -g`: the engine runs as this user, without root |
 | `OMICSBASE_VERSION` | The image version, `latest` by default. If you pinned a version on your installation, use the same one. |
 
 Copy the secret from `~/omicsbase/.env`; the two must match.
@@ -52,6 +54,14 @@ docker compose up -d
 ```
 
 This starts two containers: the engine, and Caddy in front of it. Caddy gets the HTTPS certificate for `ENGINE_DOMAIN` by itself.
+
+The engine starts R only where the server's Linux kernel offers Landlock (5.13 or newer, with Landlock on), because notes from several people share it. Each note's R then stays inside its own folder.
+
+A server set up before December 2026 ran the engine as root. Before updating it, give its files to your user and add `UID` and `GID` to `.env`:
+
+```bash
+sudo chown -R "$(id -u):$(id -g)" data/projects data/engine-cache
+```
 
 ## 4. Point OmicsBase at the server {#point-install}
 
