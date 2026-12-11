@@ -9,7 +9,8 @@
 #   report-writing skill is in place;
 # - the Roihu entrypoint starts the agent server, automation and the gateway from the
 #   agent venv, the agent server keeps /opt/venv first on PATH for the agent's shells,
-#   and the session key is enforced.
+#   and the session key is enforced;
+# - the local install's entrypoint gives no sudo and runs with umask 0002.
 # Prints one line per check and exits non-zero if any fails.
 set -uo pipefail
 image=${1:?reports image} engine=${2:?engine image}
@@ -68,5 +69,21 @@ for p in 'openhands\.agent_server' 'openhands\.automation\.app' 'gateway\.app'; 
 path=$(docker exec "$name" bash -c 'tr "\0" "\n" < /proc/$(pgrep -f -o openhands.agent_server)/environ | grep ^PATH=')
 case "$path" in PATH=/opt/venv/bin:*) ok "agent shells get $path" ;; *) bad "agent server PATH does not start with /opt/venv/bin: $path" ;; esac
 [ "$fails" = 0 ] || docker logs --tail 40 "$name"
+
+# The shared Reports container of a local install (its default entrypoint): no sudo for the
+# agent's user, and files group-writable, never world-writable.
+docker run --rm --entrypoint bash "$image" -c 'sudo -n true' >/dev/null 2>&1 \
+  && bad "the openhands user can sudo" || ok "the openhands user cannot sudo"
+local_name=reports-local-check-$$
+trap 'docker rm -f "$name" "$local_name" >/dev/null 2>&1' EXIT
+docker run -d --name "$local_name" --entrypoint tini -e OMICSBASE_GATEWAY_MODE= \
+  -e AGENT_CANVAS_BASE_PATH=/ -e AGENT_CANVAS_ALLOW_LAN_SESSION_KEY=true -e OMICSBASE_AUTH_SECRET=check \
+  -e VSCODE_PORT=18002 -e OH_ENABLE_VSCODE=false "$image" -- /opt/agent-canvas/entrypoint.sh >/dev/null
+for _ in $(seq 90); do
+  [ "$(docker exec "$local_name" curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18002/api/omicsbase/health)" = 200 ] && break
+  sleep 2
+done
+mask=$(docker exec "$local_name" bash -c 'grep ^Umask: /proc/$(pgrep -f -o gateway.app)/status' 2>/dev/null)
+case "$mask" in *0002) ok "local gateway runs with umask 0002" ;; *) docker logs --tail 40 "$local_name"; bad "local gateway umask is not 0002: ${mask:-not running}" ;; esac
 echo "$fails check(s) failed"
 exit $((fails > 0))

@@ -105,10 +105,10 @@ fi
 
 # 4. Data folders, created as this user. Reports runs as another user in your group, so the
 #    folders it shares are group-writable.
-for d in app uploads images logs projects mongodb meilisearch engine-cache reports reports-link; do
+for d in app uploads images logs projects projects/users mongodb meilisearch engine-cache reports reports-link; do
   mkdir -p "data/$d"
 done
-chmod 2775 data/projects data/reports
+chmod 2775 data/projects data/projects/users data/reports
 
 # 5. Example notes for the landing page, checked against their published checksum.
 if [ ! -d examples/db ]; then
