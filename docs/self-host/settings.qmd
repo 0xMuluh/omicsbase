@@ -62,6 +62,7 @@ The app also generates its own sign-in keys on first start. It keeps them in `da
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `ENGINE_URL` | not set: the engine on this machine | The HTTPS address of a notes engine on a server |
+| `NOTE_SANDBOX` | `auto` | `auto` keeps each note's R inside its own folder where the Linux kernel offers Landlock (5.13 or newer); `required` refuses to start R without it |
 
 Set it to run notes' R on a bigger machine. See [Notes engine on a server](engine-server.qmd).
 

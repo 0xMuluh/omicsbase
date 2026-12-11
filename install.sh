@@ -76,6 +76,9 @@ for f in docker-compose.yml librechat.yaml reports-gate.Caddyfile import_example
 done
 # Versions released before December 2026 have no database password and no script to add it.
 curl -fsSL "$RAW/enable-mongo-auth.sh" -o enable-mongo-auth.sh 2>/dev/null || rm -f enable-mongo-auth.sh
+# Versions released before December 2026 ran the engine as root and have no script to hand
+# its files over.
+curl -fsSL "$RAW/own-engine-files.sh" -o own-engine-files.sh 2>/dev/null || rm -f own-engine-files.sh
 # Versions released before December 2026 have no server profile.
 curl -fsSL "$RAW/server.Caddyfile" -o server.Caddyfile 2>/dev/null || rm -f server.Caddyfile
 
@@ -167,6 +170,7 @@ other=$(docker ps -a --filter label=com.docker.compose.project=omicsbase \
 say "Downloading the images (about 8 GB the first time; this can take a while)..."
 docker compose pull || fail "the images could not be downloaded (see the message above). Check that Docker is still running, then run the install command again; it continues where it stopped."
 [ ! -f enable-mongo-auth.sh ] || sh enable-mongo-auth.sh || fail "the database could not be given its password. See: cd $DIR && docker compose logs mongodb"
+[ ! -f own-engine-files.sh ] || sh own-engine-files.sh || fail "the notes engine's files could not be given to your user. See: cd $DIR && docker compose logs engine"
 docker compose up -d || fail "the services did not start. See: cd $DIR && docker compose logs"
 
 say "Starting (about a minute)..."

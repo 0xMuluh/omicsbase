@@ -119,10 +119,20 @@ services:
     # Built for Intel/AMD only; ARM machines (Apple-silicon Macs) run it emulated.
     platform: linux/amd64
     restart: unless-stopped
+    # As you, without root or extra privileges, like the other services.
+    user: "${UID:-1000}:${GID:-1000}"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     ports:
       - "127.0.0.1:8001:8001"
     environment:
       - PROJECTS_DIR=/app/projects
+      - HOME=/app/cache/home
+      - XDG_CACHE_HOME=/app/cache/xdg
+      - R_USER_CACHE_DIR=/app/cache/R
+      # auto: R is confined to its note's folder where the kernel offers Landlock;
+      # required: R does not start without it.
+      - NOTE_SANDBOX=${NOTE_SANDBOX:-auto}
       # Where browsers fetch notes' plots and tables.
       - BASE_URL=${OMICSBASE_ENGINE_PUBLIC_URL:-http://localhost:8001}
       - DOMAIN_CLIENT=${OMICSBASE_URL:-http://localhost:3080}
