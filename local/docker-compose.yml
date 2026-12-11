@@ -31,6 +31,8 @@ services:
       - MONGO_URI=mongodb://omicsbase:${MONGO_PASSWORD:?}@mongodb:27017/LibreChat?authSource=admin
       - MEILI_HOST=http://meilisearch:7700
       - SEARCH=true
+      # Word and PowerPoint previews rendered by the app, without scripts from cdn.jsdelivr.net.
+      - OFFICE_PREVIEW_DISABLE_CDN=true
       # One app process, no Redis: scheduled agents run in this process.
       - SCHEDULES_SINGLE_PROCESS=true
       - LIBRECHAT_TEMP_CREDENTIALS_PATH=/app/data/.env.temp
