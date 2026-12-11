@@ -46,6 +46,14 @@ class NoteFileTests(unittest.TestCase):
         self.assertEqual((self.root / "note1" / "data" / "counts.tsv").read_bytes(), b"a\tb\n1\t2\n")
         self.assertEqual([p.name for p in (self.root / "note1" / "data").iterdir()], ["counts.tsv"])
 
+    def test_upload_over_the_size_limit_is_refused_and_leaves_nothing(self):
+        with patch.object(server, "MAX_UPLOAD_BYTES", 4):
+            self.assertEqual(self.put("note1", "big.tsv", b"12345").status_code, 413)
+            chunks = iter([b"123", b"45"])  # no Content-Length: counted while it streams
+            self.assertEqual(self.put("note1", "big.tsv", chunks).status_code, 413)
+            self.assertEqual(self.put("note1", "small.tsv", b"1234").status_code, 200)
+        self.assertEqual(sorted(p.name for p in (self.root / "note1" / "data").iterdir()), ["small.tsv"])
+
     def test_upload_keeps_the_existing_working_copy(self):
         self.put("note1", "counts.tsv", b"original")
         response = self.put("note1", "counts.tsv", b"replacement")

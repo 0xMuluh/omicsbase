@@ -24,6 +24,8 @@ The example notes are downloaded only if they are missing.
 
 The first update after December 2026 also gives the database a password, which takes a few extra seconds. Only OmicsBase itself can reach the database; the R code in notes and in Reports cannot.
 
+The first update after December 2026 also gives the notes engine's files to your user, because the engine no longer runs as root.
+
 ## Pin a version {#pin}
 
 By default, OmicsBase follows `latest`, the newest version. To stay on one version, run the install command with that version in front of `sh`, for example:

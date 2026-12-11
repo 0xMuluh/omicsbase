@@ -108,6 +108,18 @@ class ExecutionStatusTests(unittest.TestCase):
         self.assertEqual(self.post(wait=False).status_code, 400)
         self.assertEqual(self.post(wait=False, execution_id="../x").status_code, 400)
 
+    def test_cell_needs_a_note_id_and_a_timeout_within_the_limit(self):
+        self.release.set()
+        self.assertEqual(self.post(thread_id="../outside").status_code, 400)
+        self.assertEqual(self.post(timeout_seconds=server.CELL_TIMEOUT_MAX_SECONDS + 1).status_code, 400)
+        self.assertEqual(self.post(timeout_seconds=-5).status_code, 400)
+        self.assertEqual(self.post(timeout_seconds="soon").status_code, 400)
+        self.assertEqual(self.status(thread_id="../outside").status_code, 400)
+        cancel = self.client.post("/api/cancel", json={"thread_id": "../outside", "execution_id": RUN})
+        self.assertEqual(cancel.status_code, 400)
+        self.assertEqual(os.listdir(Path(self.temp.name)), [])
+        self.assertEqual(self.post(timeout_seconds=180).status_code, 200)
+
     def test_unknown_run_is_not_found_and_the_secret_is_needed(self):
         self.assertEqual(self.status("b" * 24).status_code, 404)
         self.assertEqual(self.status("not-an-id").status_code, 400)
