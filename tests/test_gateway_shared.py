@@ -155,3 +155,6 @@ def test_session_sets_an_expiring_signed_cookie_and_no_unsigned_one(gw, monkeypa
     assert "omicsbase_user_id" not in res.cookies
     claims = jwt.decode(res.cookies["omicsbase_user_token"], SECRET, algorithms=["HS256"])
     assert claims["sub"] == "alice" and claims["exp"] > time.time()
+    # The engine, in the same group, can write the report folder; nobody else can.
+    mode = (gw[1] / "projects" / "users" / "alice" / REPORT).stat().st_mode & 0o7777
+    assert mode == 0o2775

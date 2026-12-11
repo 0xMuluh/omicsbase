@@ -141,6 +141,8 @@ A local installation cannot be reached from outside, so the direction is reverse
 
 A local installation also has its own Reports container. It sits behind `reports-gate`, a small Caddy that lets a request through only with a valid OmicsBase ticket or the gateway's signed cookie.
 
+The container sees only the report folders (`data/projects/users`), not the notes, and its user has no sudo. All its agents run as that one user, so the users of one installation can read each other's reports from inside it, and the agent can read the container's `OMICSBASE_AUTH_SECRET`. Where people must be kept apart, give each a Reports session of their own: a Roihu job or their own computer.
+
 ## Secrets between the parts {#auth}
 
 | Secret | Shared by | What it protects |

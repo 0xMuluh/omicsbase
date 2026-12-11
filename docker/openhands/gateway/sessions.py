@@ -457,8 +457,8 @@ async def create_conversation(
         project_dir = PROJECTS_ROOT / "users" / str(user_id) / str(project_id)
         project_dir.mkdir(parents=True, exist_ok=True)
         try:
-            os.chmod(project_dir, 0o777)
-        except Exception:
+            os.chmod(project_dir, 0o2775)  # the engine, in the same group, renders it too
+        except OSError:
             pass
         try:
             symlink_path = PROJECTS_ROOT / str(project_id)
