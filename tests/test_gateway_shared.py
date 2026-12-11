@@ -141,6 +141,22 @@ def test_cross_origin_requests_only_from_the_app(gw):
     assert "access-control-allow-origin" not in other.headers
 
 
+def test_the_user_cookie_is_https_only_when_reports_is_reached_over_https(gw, monkeypatch):
+    client, _ = gw
+    sessions = sys.modules["gateway.sessions"]
+
+    async def no_llm():
+        return None
+    monkeypatch.setattr(sessions, "ensure_llm_settings", no_llm)
+    ticket = jwt.encode({"sub": "alice", "project_id": REPORT, "aud": "omicsbase-openhands", "iss": "librechat",
+                         "exp": int(time.time()) + 60}, SECRET, algorithm="HS256")
+    for public, secure in (("http://localhost:3001", False), ("https://omics.example.org:8443", True)):
+        monkeypatch.setenv("OMICSBASE_OPENHANDS_PUBLIC_URL", public)
+        res = client.post("/api/omicsbase/session", json={"ticket": ticket})
+        assert res.status_code == 200
+        assert ("secure" in res.headers["set-cookie"].lower()) == secure
+
+
 def test_session_sets_an_expiring_signed_cookie_and_no_unsigned_one(gw, monkeypatch):
     client, _ = gw
     sessions = sys.modules["gateway.sessions"]

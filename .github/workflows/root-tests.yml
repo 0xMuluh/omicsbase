@@ -42,3 +42,5 @@ jobs:
         run: node --test tests/*.cjs
       - name: Local install database password
         run: sh tests/local_mongo_auth.sh
+      - name: Local install server profile
+        run: sh tests/local_server_profile.sh

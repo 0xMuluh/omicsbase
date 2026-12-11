@@ -4,8 +4,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/0xMuluh/omicsbase/main/install.sh | sh
 #
 # Installs into ~/omicsbase (OMICSBASE_DIR to change it) and opens on http://localhost:3080,
-# reachable only from this machine. Running it again updates the files and images and keeps
-# your accounts, notes and settings (data/ and .env).
+# reachable only from this machine. With OMICSBASE_DOMAIN=omics.example.org in front of `sh`,
+# it runs as a server that others reach at https://omics.example.org. Running it again
+# updates the files and images and keeps your accounts, notes and settings (data/ and .env).
 set -eu
 
 REPO=${OMICSBASE_REPO:-0xMuluh/omicsbase}
@@ -78,6 +79,8 @@ curl -fsSL "$RAW/enable-mongo-auth.sh" -o enable-mongo-auth.sh 2>/dev/null || rm
 # Versions released before December 2026 ran the engine as root and have no script to hand
 # its files over.
 curl -fsSL "$RAW/own-engine-files.sh" -o own-engine-files.sh 2>/dev/null || rm -f own-engine-files.sh
+# Versions released before December 2026 have no server profile.
+curl -fsSL "$RAW/server.Caddyfile" -o server.Caddyfile 2>/dev/null || rm -f server.Caddyfile
 
 # 3. Settings: generated once and kept on later runs; secrets that a newer version needs
 #    are added to an existing .env.
@@ -105,6 +108,32 @@ if ! grep -q '^RAG_DB_PASSWORD=' .env; then
   if [ -d data/vectordb ]; then value=rag; else value=$(secret); fi
   printf 'RAG_DB_PASSWORD=%s\n' "$value" >> .env
 fi
+
+# A server: the app at https://<domain>, Reports at https://<domain>:8443 and notes' plots
+# under https://<domain>/omics-engine/, behind the server profile's proxy. The domain is kept
+# in .env, so later runs need not give it again.
+set_env() {
+  if grep -q "^$1=" .env; then
+    sed -i.bak "s|^$1=.*|$1=$2|" .env && rm -f .env.bak
+  else
+    printf '%s=%s\n' "$1" "$2" >> .env
+  fi
+}
+DOMAIN=${OMICSBASE_DOMAIN:-$(sed -n 's/^OMICSBASE_DOMAIN=//p' .env)}
+if [ -n "$DOMAIN" ]; then
+  [ -f server.Caddyfile ] || fail "this version has no server mode; install a newer one."
+  case "$DOMAIN" in *[!A-Za-z0-9.-]*) fail "OMICSBASE_DOMAIN must be a host name, like omics.example.org." ;; esac
+  set_env OMICSBASE_DOMAIN "$DOMAIN"
+  set_env OMICSBASE_URL "https://$DOMAIN"
+  set_env OMICSBASE_REPORTS_URL "https://$DOMAIN:8443"
+  set_env OMICSBASE_ENGINE_PUBLIC_URL "https://$DOMAIN/omics-engine"
+  set_env TRUST_PROXY 1
+  profiles=$(sed -n 's/^COMPOSE_PROFILES=//p' .env)
+  case ",$profiles," in *,server,*) ;; *) set_env COMPOSE_PROFILES "${profiles:+$profiles,}server" ;; esac
+  mkdir -p data/caddy
+fi
+URL=${DOMAIN:+https://$DOMAIN}
+URL=${URL:-$APP}
 
 # 4. Data folders, created as this user. Reports runs as another user in your group, so the
 #    folders it shares are group-writable.
@@ -157,14 +186,14 @@ done
 
 if [ "$ready" = yes ]; then
   say ""
-  say "OmicsBase is running: $APP"
+  say "OmicsBase is running: $URL"
 else
   cat <<EOF
 
 OmicsBase is installed and still starting.
 
   It has not answered after 5 minutes, which can happen on the first start or on an ARM
-  machine. It keeps starting in the background: open $APP in a minute or two.
+  machine. It keeps starting in the background: open $URL in a minute or two.
   To see how it is doing:
     cd $DIR && docker compose ps
     cd $DIR && docker compose logs api
@@ -174,6 +203,14 @@ fi
 cat <<EOF
 
   Create an account there; the first one becomes the admin.
+EOF
+[ -z "$DOMAIN" ] || cat <<EOF
+  On this server, anyone who can open $URL can make an account until you set
+  ALLOW_REGISTRATION=false in $DIR/.env (or turn on your organisation's sign-in, see the
+  docs) and run the install command again. $DOMAIN must point at this machine, with
+  ports 80, 443 and 8443 open, for the HTTPS certificate.
+EOF
+cat <<EOF
   Bring a model: paste a key (OpenRouter, OpenAI, Anthropic or Google) when you pick a
   model, or start a model in Ollama on this machine.
   A model in Ollama runs on this computer: its first answer can take a minute while

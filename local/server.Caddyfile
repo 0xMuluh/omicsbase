@@ -1,0 +1,27 @@
+# The server profile's HTTPS front (docker-compose.yml, --profile server). Caddy gets the
+# certificate for OMICSBASE_DOMAIN by itself; port 80 answers its check and redirects.
+
+{$OMICSBASE_DOMAIN} {
+	# Notes' plots, tables and report sites, and their renders. Everything else on the
+	# engine is for the app alone and stays unreachable from outside.
+	handle /omics-engine/* {
+		@engine {
+			path_regexp ^/omics-engine/(api/projects/[^/]+/(status|render)|projects/[^/]+/(_site|runs)(/.*)?)$
+		}
+		handle @engine {
+			uri strip_prefix /omics-engine
+			reverse_proxy engine:8001
+		}
+		handle {
+			respond "Not found" 404
+		}
+	}
+	handle {
+		reverse_proxy api:3080
+	}
+}
+
+# Reports, behind its login check (reports-gate).
+{$OMICSBASE_DOMAIN}:8443 {
+	reverse_proxy reports-gate:3001
+}

@@ -1,4 +1,5 @@
 """Authentication, ticket verification, and identity extraction for OmicsBase Gateway."""
+import os
 import time
 from typing import Optional
 from fastapi import HTTPException, Request
@@ -97,8 +98,10 @@ def set_user_token(response, user_id: str, project_id: str) -> None:
         AUTH_SECRET,
         algorithm="HS256",
     )
+    # Over HTTPS only when Reports is reached over HTTPS (a server install).
+    secure = os.environ.get("OMICSBASE_OPENHANDS_PUBLIC_URL", "").startswith("https://")
     response.set_cookie(key=USER_TOKEN_COOKIE, value=token, max_age=USER_TOKEN_SECONDS,
-                        path="/", samesite="lax", httponly=True)
+                        path="/", samesite="lax", httponly=True, secure=secure)
 
 
 def request_is_authorized(request: Request) -> bool:
