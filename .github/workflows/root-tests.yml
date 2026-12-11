@@ -1,6 +1,7 @@
 # Run the repository's own tests in tests/: pytest for the Reports gateway, Roihu router,
 # pairing connector and knowledge setup, and node --test for the LibreChat note data bridge,
-# which needs the librechat submodule. No images are built.
+# which needs the librechat submodule, and the local install's database password with the mongo
+# image. No images are built.
 name: Root tests
 
 on:
@@ -39,5 +40,7 @@ jobs:
         run: python -m pytest tests
       - name: Node tests
         run: node --test tests/*.cjs
+      - name: Local install database password
+        run: sh tests/local_mongo_auth.sh
       - name: Local install server profile
         run: sh tests/local_server_profile.sh

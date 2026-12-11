@@ -171,3 +171,16 @@ def test_session_sets_an_expiring_signed_cookie_and_no_unsigned_one(gw, monkeypa
     assert "omicsbase_user_id" not in res.cookies
     claims = jwt.decode(res.cookies["omicsbase_user_token"], SECRET, algorithms=["HS256"])
     assert claims["sub"] == "alice" and claims["exp"] > time.time()
+
+
+def test_a_new_conversations_report_folder_is_writable_by_the_group_only(gw):
+    client, tmp_path = gw
+    new_report = "89abcdef0123456789abcdef"
+    ticket = jwt.encode({"sub": "alice", "project_id": new_report, "aud": "omicsbase-openhands",
+                         "iss": "librechat", "exp": int(time.time()) + 60}, SECRET, algorithm="HS256")
+    # No agent server runs here, so the request itself fails after the folder is made.
+    client.post("/api/omicsbase/conversations", json={"ticket": ticket})
+    folder = tmp_path / "projects" / "users" / "alice" / new_report
+    # The engine, in the same group, can write it; other users cannot. The setgid bit stays
+    # only where the caller belongs to the folder's group.
+    assert folder.stat().st_mode & 0o777 == 0o775
