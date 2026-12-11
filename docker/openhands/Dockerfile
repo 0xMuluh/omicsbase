@@ -36,6 +36,8 @@ RUN /usr/bin/python3 -m venv /opt/agent-venv \
 # 3. Pull in Agent Canvas assets and static server scripts from the upstream image; step 4
 # replaces the frontend with the build from the submodule.
 COPY --from=ghcr.io/openhands/agent-canvas:1.53.0 /opt/agent-canvas /opt/agent-canvas
+# feature-policy.mjs reads ../config/features.json relative to itself.
+COPY --from=ghcr.io/openhands/agent-canvas:1.53.0 /opt/config /opt/config
 
 # 4. Copy our customized frontend build, gateway, and entrypoint
 COPY frontend/ /opt/agent-canvas/frontend/
