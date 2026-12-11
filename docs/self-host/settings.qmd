@@ -66,6 +66,48 @@ The app also generates its own sign-in keys on first start. It keeps them in `da
 
 Set it to run notes' R on a bigger machine. See [Notes engine on a server](engine-server.qmd).
 
+## Your own methods in the book search {#own-sources}
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `KNOWLEDGE_DB` | not set: the books that come with OmicsBase | The book index the notes search, set to `/app/custom-knowledge/knowledge.db` for one with your own sources |
+
+Notes search the method books that come with OmicsBase. You can add your organisation's own protocols, SOPs and methods to that search. Folders of Quarto, R Markdown, Markdown, Word, OpenDocument, HTML and PDF files are converted to text and indexed beside the books, one section per heading, or per page for PDF. The passages a note finds are sent to its model, like everything else in the note.
+
+1. Put each set of documents in its own folder under `own-sources/` in the install folder, and list them in `own-sources/sources.json`:
+
+    ```json
+    {"books": [
+      {"slug": "core-sops", "title": "Core facility SOPs", "path": "sops"},
+      {"slug": "lab-methods", "title": "Lab methods", "path": "methods"}
+    ]}
+    ```
+
+    A slug is lowercase letters, digits and hyphens, and is shown with each result. `path` is relative to `sources.json`. To index a private Git repository, clone it into `own-sources/` and give its folder as `path`. A public one can be named with `"repository"` and the full `"commit"` id in place of `path`.
+
+2. Download the build script and build the index from the books in your engine image:
+
+    ```bash
+    cd ~/omicsbase && mkdir -p data/knowledge && curl -fsSL -o own-sources/setup_knowledge.py https://raw.githubusercontent.com/0xMuluh/omicsbase/main/scripts/setup_knowledge.py
+    ```
+
+    ```bash
+    cd ~/omicsbase && docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONPATH=/app \
+      -v "$PWD/own-sources:/own:ro" -v "$PWD/data/knowledge:/out" \
+      engine python3 /own/setup_knowledge.py --extra-sources /own/sources.json \
+      --add-to /app/engine/knowledge/knowledge.db --output /out/knowledge.db --cache-dir /tmp/knowledge
+    ```
+
+    The build stops without changing anything if a folder gives no text. It ends with `installed /out/knowledge.db`.
+
+3. Add `KNOWLEDGE_DB=/app/custom-knowledge/knowledge.db` to `.env`, then:
+
+    ```bash
+    cd ~/omicsbase && docker compose up -d
+    ```
+
+Run step 2 again after you change the documents, and after each update of OmicsBase, so that the index has the books of the new version. Then restart the engine with `docker compose restart engine`. With the [notes engine on a server](engine-server.qmd), do all three steps in the server's folder.
+
 ## Model keys {#model-keys}
 
 | Variable | Default | What it does |

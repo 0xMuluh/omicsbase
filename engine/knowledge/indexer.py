@@ -274,26 +274,7 @@ def reverse_exports(exports: dict[str, set[str]]) -> dict[str, set[str]]:
     return exporters
 
 
-def build_index(
-    repos_dir: str | Path,
-    db_path: str | Path,
-    *,
-    strict: bool = False,
-    books: list[dict] = None,
-    exports: Optional[dict[str, set[str]]] = None,
-) -> Dict[str, int]:
-    """Index the books. `exports` (default: package_exports.json beside this file, when present)
-    limits the function→sections map to names exported by installed packages."""
-    repos_path = Path(repos_dir).resolve()
-    db_file = Path(db_path).resolve()
-    db_file.parent.mkdir(parents=True, exist_ok=True)
-
-    if db_file.exists():
-        db_file.unlink()
-
-    conn = sqlite3.connect(str(db_file))
-    cur = conn.cursor()
-
+def _create_tables(cur) -> None:
     cur.execute("""
     CREATE VIRTUAL TABLE bioc_knowledge USING fts5(
         book_slug,
@@ -332,16 +313,11 @@ def build_index(
         PRIMARY KEY (fn, pkg_hint, book_slug, source_file, heading_path)
     );
     """)
-    if exports is None:
-        exports = load_package_exports()
-    if exports is None:
-        print("Note: no package_exports.json; the function map is not limited to installed packages.")
-    exporters = reverse_exports(exports) if exports is not None else None
 
+
+def _index_books(cur, repos_path: Path, book_list, strict, exports, exporters) -> Dict[str, int]:
+    """Index each book's sources into the open database; {slug: chunks}."""
     stats = {}
-    total_chunks = 0
-    book_list = books if books is not None else BOOKS
-
     for book in book_list:
         slug = book["slug"]
         title = book["title"]
@@ -350,7 +326,6 @@ def build_index(
             book_repo = repos_path / slug
         if not book_repo.exists():
             if strict:
-                conn.close()
                 raise FileNotFoundError(f"Missing knowledge source: {slug}")
             print(f"Warning: Repository for {slug} not found at {book_repo}")
             continue
@@ -366,7 +341,6 @@ def build_index(
                 doc = parse_qmd(text, relative_path=str(f.relative_to(book_repo)))
             except Exception as e:
                 if strict:
-                    conn.close()
                     raise ValueError(f"Cannot parse knowledge source: {f}") from e
                 print(f"  Error parsing {f.name}: {e}")
                 continue
@@ -408,7 +382,6 @@ def build_index(
                     ),
                 )
                 book_chunk_count += 1
-                total_chunks += 1
 
             for name, hint, heading_str in function_section_rows(doc, exports, exporters):
                 cur.execute(
@@ -422,11 +395,68 @@ def build_index(
 
         stats[slug] = book_chunk_count
         print(f"  Indexed {book_chunk_count} chunks for {slug}.")
+    return stats
 
-    cur.execute("CREATE INDEX function_sections_fn ON function_sections (fn)")
-    conn.commit()
-    conn.close()
-    print(f"Successfully built {db_file} with {total_chunks} total knowledge chunks.")
+
+def _exports_and_exporters(exports):
+    if exports is None:
+        exports = load_package_exports()
+    if exports is None:
+        print("Note: no package_exports.json; the function map is not limited to installed packages.")
+    return exports, (reverse_exports(exports) if exports is not None else None)
+
+
+def build_index(
+    repos_dir: str | Path,
+    db_path: str | Path,
+    *,
+    strict: bool = False,
+    books: list[dict] = None,
+    exports: Optional[dict[str, set[str]]] = None,
+) -> Dict[str, int]:
+    """Index the books. `exports` (default: package_exports.json beside this file, when present)
+    limits the function→sections map to names exported by installed packages."""
+    repos_path = Path(repos_dir).resolve()
+    db_file = Path(db_path).resolve()
+    db_file.parent.mkdir(parents=True, exist_ok=True)
+
+    if db_file.exists():
+        db_file.unlink()
+
+    conn = sqlite3.connect(str(db_file))
+    try:
+        cur = conn.cursor()
+        _create_tables(cur)
+        exports, exporters = _exports_and_exporters(exports)
+        stats = _index_books(cur, repos_path, books if books is not None else BOOKS, strict, exports, exporters)
+        cur.execute("CREATE INDEX function_sections_fn ON function_sections (fn)")
+        conn.commit()
+    finally:
+        conn.close()
+    print(f"Successfully built {db_file} with {sum(stats.values())} total knowledge chunks.")
+    return stats
+
+
+def add_to_index(
+    repos_dir: str | Path,
+    db_path: str | Path,
+    books: list[dict],
+    *,
+    exports: Optional[dict[str, set[str]]] = None,
+) -> Dict[str, int]:
+    """Index `books` into an existing index, replacing what it held for their slugs. The other
+    books and the package help stay as they are."""
+    conn = sqlite3.connect(str(Path(db_path).resolve()))
+    try:
+        cur = conn.cursor()
+        for book in books:
+            for table in ("bioc_knowledge", "sections", "function_sections"):
+                cur.execute(f"DELETE FROM {table} WHERE book_slug = ?", (book["slug"],))
+        exports, exporters = _exports_and_exporters(exports)
+        stats = _index_books(cur, Path(repos_dir).resolve(), books, True, exports, exporters)
+        conn.commit()
+    finally:
+        conn.close()
     return stats
 
 if __name__ == "__main__":

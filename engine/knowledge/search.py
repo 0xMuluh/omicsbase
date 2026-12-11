@@ -10,7 +10,9 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parent / "knowledge.db"
+# KNOWLEDGE_DB: an index with an organisation's own sources added (scripts/setup_knowledge.py
+# --add-to), used instead of the one in the image.
+DEFAULT_DB_PATH = Path(os.environ.get("KNOWLEDGE_DB") or Path(__file__).resolve().parent / "knowledge.db")
 
 ENGLISH_STOPWORDS = {
     "a", "about", "above", "after", "again", "against", "all", "am", "an", "and", "any", "are",
@@ -145,11 +147,14 @@ def search_bioc_knowledge(
                 # Help pages and vignettes come from the installed package, not from a repository
                 # tree; link the package's own page (its DESCRIPTION URL, else Bioconductor's).
                 match['source_url'] = provenance.get('repository') or ''
-            else:
+            elif provenance.get('repository') and provenance.get('commit'):
                 match['source_url'] = f"{provenance['repository']}/blob/{provenance['commit']}/{quote(source_file)}"
-            match['source_commit'] = provenance['commit']
-            match['attribution'] = provenance['attribution']
-            match['license_statements'] = provenance['license_statements']
+            else:
+                # An organisation's own document folder: no repository to link.
+                match['source_url'] = ''
+            match['source_commit'] = provenance.get('commit') or provenance.get('content_sha256', '')
+            match['attribution'] = provenance.get('attribution', '')
+            match['license_statements'] = provenance.get('license_statements', [])
         matches.append(match)
 
         # Build clean markdown excerpt for the LLM
@@ -161,9 +166,12 @@ def search_bioc_knowledge(
                 sec += f"*Source: `{book_slug}/{source_file}`*\n"
             if match.get('url') and match['url'] != match['source_url']:
                 sec += f"*Book page: {match['url']}*\n"
-            sec += f"*Attribution: {provenance['attribution']}*\n"
-            terms = '; '.join(item['statement'] for item in provenance['license_statements'])
-            sec += f"*Source license statements: {terms}*\n\n"
+            if match['attribution']:
+                sec += f"*Attribution: {match['attribution']}*\n"
+            terms = '; '.join(item['statement'] for item in match['license_statements'])
+            if terms:
+                sec += f"*Source license statements: {terms}*\n"
+            sec += "\n"
         else:
             sec += f"*Source: `{book_slug}/{source_file}`*\n\n"
         if prose:
