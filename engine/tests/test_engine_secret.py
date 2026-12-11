@@ -54,6 +54,16 @@ class EngineSecretTests(unittest.TestCase):
             res = client.post("/messages/?session_id=x", headers={"X-Internal-Secret": ENGINE})
             self.assertNotEqual(res.status_code, 401)
 
+    def test_the_project_cookie_is_https_only_when_the_engine_is_reached_over_https(self):
+        client = TestClient(server.app)
+        url = f"/api/projects/{PROJECT}/status"
+        for base, secure in (("http://localhost:8001", False), ("https://omics.example.org/omics-engine", True)):
+            env = {"OMICSBASE_ENGINE_SECRET": ENGINE, "BASE_URL": base}
+            with patch.dict(os.environ, env):
+                res = client.get(url, params={"token": project_token(ENGINE)})
+                self.assertEqual(res.status_code, 200)
+                self.assertEqual("secure" in res.headers["set-cookie"].lower(), secure)
+
 
 if __name__ == "__main__":
     unittest.main()

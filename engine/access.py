@@ -71,5 +71,7 @@ class ProjectAccess(BaseHTTPMiddleware):
                 path='/',
                 samesite='lax',
                 httponly=True,
+                # Over HTTPS only when browsers reach the engine over HTTPS.
+                secure=os.environ.get('BASE_URL', '').startswith('https://'),
             )
         return response

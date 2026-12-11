@@ -39,3 +39,5 @@ jobs:
         run: python -m pytest tests
       - name: Node tests
         run: node --test tests/*.cjs
+      - name: Local install server profile
+        run: sh tests/local_server_profile.sh
