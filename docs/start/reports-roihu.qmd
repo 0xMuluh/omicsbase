@@ -119,6 +119,8 @@ You see **Your session was stopped.** and the form again. Your project pays only
 
 When the time you chose runs out, the session stops by itself and you see **Your session reached its time limit.**
 
+With no session running, the report's **Workspace** tab shows the last rendered version of your report, marked **Last saved version** with its date. OmicsBase saves it when you stop the session and every ten minutes while it runs, whenever the report was rendered again; data files such as tables are left out. Only you can open it. Start a session to keep working on the report.
+
 ## Bioinformatics tools on Roihu {#bio-tools}
 
 A session on Roihu has R and Bioconductor, like a note, and can use CSC's collection of about 300 command-line biology tools.
