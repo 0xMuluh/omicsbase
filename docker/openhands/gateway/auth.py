@@ -1,7 +1,7 @@
 """Authentication, ticket verification, and identity extraction for OmicsBase Gateway."""
+import os
 import time
 from typing import Optional
-from urllib.parse import parse_qs, urlsplit
 from fastapi import HTTPException, Request
 from pydantic import BaseModel
 import jwt
@@ -71,16 +71,7 @@ def get_authenticated_user(request: Request, authorization: Optional[str] = None
         except Exception:
             pass
 
-    # 3. Query param ticket
-    q_ticket = request.query_params.get("ticket")
-    if q_ticket:
-        try:
-            claims = verify_ticket(q_ticket)
-            if claims.get("sub"):
-                return str(claims.get("sub"))
-        except Exception:
-            pass
-
+    # Never from the address: a ticket in a URL ends up in logs, history and Referer headers.
     return None
 
 
@@ -107,26 +98,22 @@ def set_user_token(response, user_id: str, project_id: str) -> None:
         AUTH_SECRET,
         algorithm="HS256",
     )
+    # Over HTTPS only when Reports is reached over HTTPS (a server install).
+    secure = os.environ.get("OMICSBASE_OPENHANDS_PUBLIC_URL", "").startswith("https://")
     response.set_cookie(key=USER_TOKEN_COOKIE, value=token, max_age=USER_TOKEN_SECONDS,
-                        path="/", samesite="lax", httponly=True)
+                        path="/", samesite="lax", httponly=True, secure=secure)
 
 
 def request_is_authorized(request: Request) -> bool:
     """Whether a request to the public OpenHands host may pass Caddy's login gate.
 
-    Only signed credentials count: a launch ticket (Authorization header or the
-    original URL's ``ticket`` query) or the signed ``omicsbase_user_token`` cookie
-    set by /api/omicsbase/session.
+    Only signed credentials count: a launch ticket in the Authorization header or the
+    signed ``omicsbase_user_token`` cookie set by /api/omicsbase/session.
     """
-    tickets = []
     auth_hdr = request.headers.get("Authorization", "")
     if auth_hdr.startswith("Bearer "):
-        tickets.append(auth_hdr[len("Bearer "):].strip())
-    original_uri = request.headers.get("X-Forwarded-Uri", "")
-    tickets += parse_qs(urlsplit(original_uri).query).get("ticket", [])
-    for ticket in tickets:
         try:
-            if verify_ticket(ticket).get("sub"):
+            if verify_ticket(auth_hdr[len("Bearer "):].strip()).get("sub"):
                 return True
         except HTTPException:
             pass

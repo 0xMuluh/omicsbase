@@ -8,8 +8,17 @@ services:
   engine:
     image: ghcr.io/0xmuluh/omicsbase-engine:${OMICSBASE_VERSION:-latest}
     restart: unless-stopped
+    # Without root or extra privileges; data/ belongs to this user.
+    user: "${UID:?set UID and GID in .env (id -u, id -g)}:${GID:?set UID and GID in .env (id -u, id -g)}"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     environment:
       - PROJECTS_DIR=/app/projects
+      - HOME=/app/cache/home
+      - XDG_CACHE_HOME=/app/cache/xdg
+      - R_USER_CACHE_DIR=/app/cache/R
+      # R in notes from several people: never without the note-folder sandbox.
+      - NOTE_SANDBOX=${NOTE_SANDBOX:-required}
       - BASE_URL=https://${ENGINE_DOMAIN:?set ENGINE_DOMAIN in .env}
       - OMICSBASE_ENGINE_SECRET=${OMICSBASE_ENGINE_SECRET:?copy OMICSBASE_ENGINE_SECRET from the install's .env}
       - EXPERIMENT_HUB_CACHE=/app/cache/ExperimentHub

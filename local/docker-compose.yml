@@ -2,7 +2,8 @@
 # Start with `docker compose up -d` in this folder, then open http://localhost:3080.
 #
 # Optional extras: `--profile files` for attached-file search (needs an embeddings key),
-# `--profile admin` for the admin panel on http://localhost:3000.
+# `--profile admin` for the admin panel on http://localhost:3000, and `--profile server`
+# for a server that others reach over HTTPS at OMICSBASE_DOMAIN (install.sh sets it up).
 
 name: omicsbase
 
@@ -26,25 +27,31 @@ services:
       - CUSTOM_FOOTER=OmicsBase · open source · [GitHub](https://github.com/0xMuluh/omicsbase)
       - HELP_AND_FAQ_URL=https://omicsbase.utu.fi/docs/
       - PORT=3080
-      - DOMAIN_CLIENT=http://localhost:3080
-      - DOMAIN_SERVER=http://localhost:3080
+      # https:// addresses on a server; sign-in cookies are then sent over HTTPS only.
+      - DOMAIN_CLIENT=${OMICSBASE_URL:-http://localhost:3080}
+      - DOMAIN_SERVER=${OMICSBASE_URL:-http://localhost:3080}
+      # 1 behind the server profile's proxy, so limits count the visitor's address.
+      - TRUST_PROXY=${TRUST_PROXY:-0}
       - MONGO_URI=mongodb://omicsbase:${MONGO_PASSWORD:?}@mongodb:27017/LibreChat?authSource=admin
       - MEILI_HOST=http://meilisearch:7700
       - SEARCH=true
+      # Word and PowerPoint previews rendered by the app, without scripts from cdn.jsdelivr.net.
+      - OFFICE_PREVIEW_DISABLE_CDN=true
       # One app process, no Redis: scheduled agents run in this process.
       - SCHEDULES_SINGLE_PROCESS=true
       - LIBRECHAT_TEMP_CREDENTIALS_PATH=/app/data/.env.temp
-      # Email and password; the first account becomes the admin.
-      - ALLOW_EMAIL_LOGIN=true
-      - ALLOW_REGISTRATION=true
-      - ALLOW_SOCIAL_LOGIN=false
-      - ALLOW_SOCIAL_REGISTRATION=false
+      # Email and password; the first account becomes the admin. For single sign-on, add the
+      # provider's settings (OPENID_*, SAML_*) to .env and set ALLOW_SOCIAL_LOGIN=true there.
+      - ALLOW_EMAIL_LOGIN=${ALLOW_EMAIL_LOGIN:-true}
+      - ALLOW_REGISTRATION=${ALLOW_REGISTRATION:-true}
+      - ALLOW_SOCIAL_LOGIN=${ALLOW_SOCIAL_LOGIN:-false}
+      - ALLOW_SOCIAL_REGISTRATION=${ALLOW_SOCIAL_REGISTRATION:-false}
       # Notes run on the engine below, or on your own server when ENGINE_URL is set in .env.
       - ENGINE_URL=${ENGINE_URL:-http://engine:8001}
       - PROJECTS_DIR=/app/projects
       # Reports runs in the container below, behind the reports-gate login check.
       - OMICSBASE_REPORTS_MODE=local
-      - OMICSBASE_OPENHANDS_PUBLIC_URL=http://localhost:3001
+      - OMICSBASE_OPENHANDS_PUBLIC_URL=${OMICSBASE_REPORTS_URL:-http://localhost:3001}
       # "Use my own computer": users' machines, through the reports-link service.
       - ROIHU_ROUTER_URL=http://reports-link:18096
       # The image users run on their own machine (deployment/roihu/Dockerfile).
@@ -107,18 +114,30 @@ services:
     volumes:
       - ./data/meilisearch:/meili_data
 
-  # R and Bioconductor for notes. The browser loads plots from it on localhost:8001.
+  # R and Bioconductor for notes. The browser loads plots from it on localhost:8001, or on a
+  # server through the proxy at /omics-engine/.
   engine:
     image: ghcr.io/0xmuluh/omicsbase-engine:${OMICSBASE_VERSION:-latest}
     # Built for Intel/AMD only; ARM machines (Apple-silicon Macs) run it emulated.
     platform: linux/amd64
     restart: unless-stopped
+    # As you, without root or extra privileges, like the other services.
+    user: "${UID:-1000}:${GID:-1000}"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     ports:
       - "127.0.0.1:8001:8001"
     environment:
       - PROJECTS_DIR=/app/projects
-      - BASE_URL=http://localhost:8001
-      - DOMAIN_CLIENT=http://localhost:3080
+      - HOME=/app/cache/home
+      - XDG_CACHE_HOME=/app/cache/xdg
+      - R_USER_CACHE_DIR=/app/cache/R
+      # auto: R is confined to its note's folder where the kernel offers Landlock;
+      # required: R does not start without it.
+      - NOTE_SANDBOX=${NOTE_SANDBOX:-auto}
+      # Where browsers fetch notes' plots and tables.
+      - BASE_URL=${OMICSBASE_ENGINE_PUBLIC_URL:-http://localhost:8001}
+      - DOMAIN_CLIENT=${OMICSBASE_URL:-http://localhost:3080}
       - OMICSBASE_AUTH_SECRET=${OMICSBASE_AUTH_SECRET:?run install.sh or set OMICSBASE_AUTH_SECRET in .env}
       - OMICSBASE_ENGINE_SECRET=${OMICSBASE_ENGINE_SECRET:-}
       - EXPERIMENT_HUB_CACHE=/app/cache/ExperimentHub
@@ -145,8 +164,8 @@ services:
       - AGENT_CANVAS_BASE_PATH=/
       - AGENT_CANVAS_ALLOW_LAN_SESSION_KEY=true
       - OMICSBASE_AUTH_SECRET=${OMICSBASE_AUTH_SECRET:?run install.sh or set OMICSBASE_AUTH_SECRET in .env}
-      - DOMAIN_CLIENT=http://localhost:3080
-      - OMICSBASE_OPENHANDS_PUBLIC_URL=http://localhost:3001
+      - DOMAIN_CLIENT=${OMICSBASE_URL:-http://localhost:3080}
+      - OMICSBASE_OPENHANDS_PUBLIC_URL=${OMICSBASE_REPORTS_URL:-http://localhost:3001}
       - VSCODE_PORT=18002
       - OH_ENABLE_VSCODE=false
       # No provider keys: each user adds their own in Reports' settings.
@@ -171,8 +190,8 @@ services:
       - ROIHU_ROUTER_ADMIN_HOST=0.0.0.0
       - ROIHU_ROUTER_ADMIN_SECRET=${OMICSBASE_LINK_SECRET:?run install.sh or set OMICSBASE_LINK_SECRET in .env}
       - ROIHU_ROUTER_CHECK_FALLBACK=1
-      - ROIHU_PUBLIC_URL=http://localhost:3001
-      - ROIHU_APP_URL=http://localhost:3080
+      - ROIHU_PUBLIC_URL=${OMICSBASE_REPORTS_URL:-http://localhost:3001}
+      - ROIHU_APP_URL=${OMICSBASE_URL:-http://localhost:3080}
     volumes:
       - ./data/reports-link:/state
 
@@ -188,6 +207,26 @@ services:
       - reports-link
     volumes:
       - ./reports-gate.Caddyfile:/etc/caddy/Caddyfile:ro
+
+  # --profile server: HTTPS at OMICSBASE_DOMAIN, with a certificate Caddy gets by itself. The
+  # name must point at this machine, with ports 80, 443 and 8443 open: the app on 443,
+  # Reports on 8443.
+  proxy:
+    profiles: [server]
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8443:8443"
+    depends_on:
+      - api
+      - reports-gate
+    environment:
+      - OMICSBASE_DOMAIN=${OMICSBASE_DOMAIN:-}
+    volumes:
+      - ./server.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
 
   # --profile files: attached-file search. Embeddings go to the provider set in .env.
   vectordb:

@@ -141,6 +141,22 @@ def test_cross_origin_requests_only_from_the_app(gw):
     assert "access-control-allow-origin" not in other.headers
 
 
+def test_the_user_cookie_is_https_only_when_reports_is_reached_over_https(gw, monkeypatch):
+    client, _ = gw
+    sessions = sys.modules["gateway.sessions"]
+
+    async def no_llm():
+        return None
+    monkeypatch.setattr(sessions, "ensure_llm_settings", no_llm)
+    ticket = jwt.encode({"sub": "alice", "project_id": REPORT, "aud": "omicsbase-openhands", "iss": "librechat",
+                         "exp": int(time.time()) + 60}, SECRET, algorithm="HS256")
+    for public, secure in (("http://localhost:3001", False), ("https://omics.example.org:8443", True)):
+        monkeypatch.setenv("OMICSBASE_OPENHANDS_PUBLIC_URL", public)
+        res = client.post("/api/omicsbase/session", json={"ticket": ticket})
+        assert res.status_code == 200
+        assert ("secure" in res.headers["set-cookie"].lower()) == secure
+
+
 def test_session_sets_an_expiring_signed_cookie_and_no_unsigned_one(gw, monkeypatch):
     client, _ = gw
     sessions = sys.modules["gateway.sessions"]
@@ -168,3 +184,14 @@ def test_a_new_conversations_report_folder_is_writable_by_the_group_only(gw):
     # The engine, in the same group, can write it; other users cannot. The setgid bit stays
     # only where the caller belongs to the folder's group.
     assert folder.stat().st_mode & 0o777 == 0o775
+
+
+def test_a_ticket_in_the_address_is_not_accepted(gw):
+    # A ticket in a URL ends up in logs, browser history and Referer headers.
+    client, _ = gw
+    ticket = jwt.encode({"sub": "alice", "project_id": REPORT, "aud": "omicsbase-openhands", "iss": "librechat",
+                         "exp": int(time.time()) + 60}, SECRET, algorithm="HS256")
+    assert client.get(f"/api/omicsbase/report/{REPORT}/site/index.html?ticket={ticket}").status_code == 401
+    gate = client.get("/api/omicsbase/auth", headers={"X-Forwarded-Uri": f"/?ticket={ticket}"})
+    assert gate.status_code == 401
+    assert client.get("/api/omicsbase/auth", headers={"Authorization": f"Bearer {ticket}"}).status_code == 204

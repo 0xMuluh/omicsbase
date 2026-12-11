@@ -62,6 +62,7 @@ The app also generates its own sign-in keys on first start. It keeps them in `da
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `ENGINE_URL` | not set: the engine on this machine | The HTTPS address of a notes engine on a server |
+| `NOTE_SANDBOX` | `auto` | `auto` keeps each note's R inside its own folder where the Linux kernel offers Landlock (5.13 or newer); `required` refuses to start R without it |
 
 Set it to run notes' R on a bigger machine. See [Notes engine on a server](engine-server.qmd).
 
@@ -156,6 +157,42 @@ The installer does not generate this one. Remove the `#` from the line in `.env`
 cd ~/omicsbase && docker compose --profile admin up -d
 ```
 
+## A server {#server}
+
+To let others reach OmicsBase, install it on a server with a DNS name that points at it and ports 80, 443 and 8443 open:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/0xMuluh/omicsbase/main/install.sh | OMICSBASE_DOMAIN=omics.example.org sh
+```
+
+The app then opens at `https://omics.example.org`, Reports at `https://omics.example.org:8443`, and notes' plots load from `https://omics.example.org/omics-engine/`. A Caddy container gets the HTTPS certificate by itself. Sign-in cookies and the Reports and engine cookies are sent over HTTPS only. The domain is kept in `.env`, so later updates need not give it again.
+
+The install command writes these into `.env`:
+
+| Variable | Value |
+| --- | --- |
+| `OMICSBASE_DOMAIN` | The server's name |
+| `OMICSBASE_URL` | `https://<domain>` |
+| `OMICSBASE_REPORTS_URL` | `https://<domain>:8443` |
+| `OMICSBASE_ENGINE_PUBLIC_URL` | `https://<domain>/omics-engine` |
+| `TRUST_PROXY` | `1`, so limits count each visitor's own address |
+| `COMPOSE_PROFILES` | Includes `server`, which starts the HTTPS container |
+
+### Sign-in {#sign-in}
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `ALLOW_REGISTRATION` | `true` | Anyone who can open the app may create an account. On a server, set it to `false` once your own account exists. |
+| `ALLOW_EMAIL_LOGIN` | `true` | Sign-in with email and password |
+| `ALLOW_SOCIAL_LOGIN` | `false` | Sign-in through your organisation (OpenID Connect or SAML) |
+| `ALLOW_SOCIAL_REGISTRATION` | `false` | A first sign-in through your organisation creates the account |
+
+For sign-in through your organisation, add its settings to `.env` as described in LibreChat's [OpenID Connect](https://www.librechat.ai/docs/configuration/authentication/OAuth2-OIDC) and [SAML](https://www.librechat.ai/docs/configuration/authentication/SAML) guides, set `ALLOW_SOCIAL_LOGIN=true`, and use `https://<domain>` as the address the guides ask for.
+
+### Reports with several users {#server-reports}
+
+Reports runs in one container for everyone, so the people on one server can read each other's reports. **Use my own computer** on the Reports page gives a person a Reports session of their own, but here the server opens the connection to that computer, so it works only for computers the server can reach, such as machines on the same network. See [Architecture](../develop/architecture.qmd).
+
 ## Install-time settings {#install-time}
 
 These variables change what the install command does. They are not kept in `.env`. Put them before `sh` in the install command, for example:
@@ -167,6 +204,7 @@ curl -fsSL https://raw.githubusercontent.com/0xMuluh/omicsbase/main/install.sh |
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `OMICSBASE_DIR` | `~/omicsbase` | The folder OmicsBase is installed into. Use the same value each time you update. |
+| `OMICSBASE_DOMAIN` | not set | Run as a server at `https://<domain>`. Kept in `.env`. See [A server](#server). |
 | `OMICSBASE_VERSION` | `latest` | The version to install. It is written into `.env`, also into an existing one, and the setup files are taken from that version's release (if it has none, the newest ones are used, with a note). Leave it out to keep the version already in `.env`. |
 | `OMICSBASE_REF` | `main`, or the version you asked for | The branch or tag of the repository that the setup files are downloaded from. You rarely need it. |
 | `OMICSBASE_EXAMPLES` | `examples-2026-11-20` | The GitHub release the example notes are downloaded from. Used only while the examples are missing. |
@@ -183,5 +221,5 @@ curl -fsSL https://raw.githubusercontent.com/0xMuluh/omicsbase/main/install.sh |
 Some settings are fixed in `docker-compose.yml` and cannot be changed in `.env`:
 
 - The ports: 3080 for the app, 3001 for Reports, 8001 for the notes engine and 3000 for the admin panel.
-- Every port is reachable only from this machine.
-- Sign-in is with email and password, anyone who can open the app may register, and the first account becomes the admin.
+- These ports are reachable only from this machine. A server is reached through 443 and 8443 (see [A server](#server)).
+- The first account becomes the admin.

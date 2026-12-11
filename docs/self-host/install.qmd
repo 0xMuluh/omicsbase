@@ -157,7 +157,7 @@ To update, run the install command again. See [Updating and backups](updating.qm
 
 ### Who can reach it {#who-can-reach-it}
 
-OmicsBase opens at <http://localhost:3080>, and only this computer can reach it.
+OmicsBase opens at <http://localhost:3080>, and only this computer can reach it. To let others reach it, install it on a server: see [A server](settings.qmd#server).
 
 Anyone who can open the address on this computer can create an account. Each account has its own notes, but Reports runs in one shared container, so accounts on the same installation can reach each other's reports.
 
