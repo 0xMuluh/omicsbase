@@ -26,17 +26,18 @@ RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
 # (patch_entrypoint.py); PATH keeps /opt/venv first for everything else.
 RUN /usr/bin/python3 -m venv /opt/agent-venv \
     && /opt/agent-venv/bin/pip install --no-cache-dir \
-    openhands-agent-server==1.66.0 \
-    openhands-tools==1.66.0 \
-    openhands-automation==1.39.0 \
+    openhands-agent-server==1.68.0 \
+    openhands-tools==1.68.0 \
+    openhands-automation==1.39.3 \
     fastapi uvicorn httpx pyjwt PyYAML \
     && printf '#!/usr/bin/env bash\nexec /opt/agent-venv/bin/python -m openhands.agent_server "$@"\n' > /usr/local/bin/openhands-agent-server \
     && chmod +x /usr/local/bin/openhands-agent-server
 
-# 3. Pull in Agent Canvas assets and static server scripts from upstream image. OpenHands 1.49.0
-# published no agent-canvas image (its image build failed); 1.48.0's scripts are the same, and
-# step 4 replaces the frontend with the 1.49.0 build from the submodule.
-COPY --from=ghcr.io/openhands/agent-canvas:1.48.0 /opt/agent-canvas /opt/agent-canvas
+# 3. Pull in Agent Canvas assets and static server scripts from the upstream image; step 4
+# replaces the frontend with the build from the submodule.
+COPY --from=ghcr.io/openhands/agent-canvas:1.53.0 /opt/agent-canvas /opt/agent-canvas
+# feature-policy.mjs reads ../config/features.json relative to itself.
+COPY --from=ghcr.io/openhands/agent-canvas:1.53.0 /opt/config /opt/config
 
 # 4. Copy our customized frontend build, gateway, and entrypoint
 COPY frontend/ /opt/agent-canvas/frontend/

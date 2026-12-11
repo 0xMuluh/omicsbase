@@ -25,15 +25,14 @@ Keep problems in separate issues, one each.
 
 If your change touches `librechat/` or `openhands/`, it needs two pull requests: one in the fork, one in the omicsbase repository.
 
-1. Inside the submodule, start from the fork's working branch:
+1. Inside the submodule, start from the fork's `omicsbase` branch, the one `.gitmodules` names:
 
-   | Submodule | Start from |
-   | --- | --- |
-   | `librechat/` | `chore/librechat-upstream-20261021` |
-   | `openhands/` | `chore/openhands-v1.41.0` |
+   ```bash
+   git switch -c <branch> origin/omicsbase
+   ```
 
 2. Use the same branch name in the fork and in the omicsbase repository, so the pair is easy to find.
-3. Open the fork's pull request against that working branch.
+3. Open the fork's pull request against `omicsbase`.
 4. After it is merged, check out the merge commit inside the submodule.
 5. Commit the new submodule pointer in the omicsbase repository and open that pull request. Name the fork pull request in its description.
 

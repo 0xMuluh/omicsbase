@@ -7,8 +7,8 @@ OmicsBase builds on LibreChat and OpenHands, which we call *upstream*. Our forks
 
 ## How our changes are kept {#tracking}
 
-- Our changes are ordinary Git commits on the fork's working branch. There are no patch files.
-- The omicsbase repository stores the exact fork commit it uses (the submodule pointer).
+- Our changes are ordinary Git commits on the fork's `omicsbase` branch. There are no patch files.
+- The omicsbase repository stores the exact fork commit it uses (the submodule pointer). The root tests check that this commit is on the fork's `omicsbase` branch.
 - We keep our features in our own files where we can (see [Where our code sits inside the forks](repository.qmd#fork-code)). Upstream files only get small hooks into them.
 - Two things are changed outside the fork, while the Reports image is built:
   - The Agent Canvas files come from upstream's image, `ghcr.io/openhands/agent-canvas:<version>`.
@@ -18,7 +18,7 @@ OmicsBase builds on LibreChat and OpenHands, which we call *upstream*. Our forks
 
 Inside a submodule, these commands show our side.
 
-The history of the working branch, one line per merge or commit:
+The history of the `omicsbase` branch, one line per merge or commit:
 
 ```bash
 git log --oneline --first-parent
@@ -35,7 +35,7 @@ git diff --stat upstream/main...HEAD
 The same for OpenHands, against the release we merged last:
 
 ```bash
-git diff --stat v1.41.0...HEAD
+git diff --stat v1.53.0...HEAD
 ```
 
 ## Before you start {#prepare}
@@ -78,10 +78,10 @@ We merge LibreChat's `main` branch.
    git fetch upstream --tags
    ```
 
-2. Start a new branch from the fork's working branch:
+2. Start a new branch from the fork's `omicsbase` branch:
 
    ```bash
-   git switch -c chore/librechat-upstream-<yyyymmdd> origin/chore/librechat-upstream-20261021
+   git switch -c chore/librechat-upstream-<yyyymmdd> origin/omicsbase
    ```
 
 3. Merge upstream:
@@ -99,11 +99,11 @@ We merge LibreChat's `main` branch.
    - `packages/client/src/theme/registry.ts` and `packages/client/src/theme/themes/index.ts`
 
 5. Run the tests in [Test LibreChat](#test-librechat).
-6. Push the branch to the fork and open a pull request against the working branch.
+6. Push the branch to the fork and open a pull request against `omicsbase`.
 
 ## Sync OpenHands {#openhands}
 
-We merge OpenHands release tags, such as `v1.41.0`.
+We merge OpenHands release tags, such as `v1.53.0`.
 
 1. In `openhands/`, fetch upstream:
 
@@ -111,10 +111,10 @@ We merge OpenHands release tags, such as `v1.41.0`.
    git fetch upstream --tags
    ```
 
-2. Start a branch named after the release, from the fork's working branch:
+2. Start a branch named after the release, from the fork's `omicsbase` branch:
 
    ```bash
-   git switch -c chore/openhands-v<version> origin/chore/openhands-v1.41.0
+   git switch -c chore/openhands-v<version> origin/omicsbase
    ```
 
 3. Merge the release tag:
@@ -124,7 +124,7 @@ We merge OpenHands release tags, such as `v1.41.0`.
    ```
 
 4. Resolve the conflicts. Our changes are in `src/integrations/omicsbase/`, `src/routes/root-layout.tsx`, `src/components/features/browser/browser.tsx` and `src/utils/file-validation.ts`.
-5. Push the branch to the fork and open a pull request against the working branch.
+5. Push the branch to the fork and open a pull request against `omicsbase`.
 
 Then update the versions that the images name, in the omicsbase repository:
 
