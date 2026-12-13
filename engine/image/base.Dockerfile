@@ -61,7 +61,7 @@ RUN curl -fsSL -o /tmp/quarto.deb \
     "https://github.com/quarto-dev/quarto-cli/releases/download/v${QUARTO_VERSION}/quarto-${QUARTO_VERSION}-linux-amd64.deb" \
   && dpkg -i /tmp/quarto.deb \
   && rm /tmp/quarto.deb \
-  && ln -s /opt/quarto/bin/tools/pandoc /usr/local/bin/pandoc \
+  && ln -s /opt/quarto/bin/tools/x86_64/pandoc /usr/local/bin/pandoc \
   && pandoc --version >/dev/null
 
 # The engine's Python packages, in their own environment, which reticulate also uses.
