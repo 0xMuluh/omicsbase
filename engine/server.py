@@ -928,8 +928,9 @@ async def handle_delete_note(request: Request):
         return JSONResponse({"success": False, "error": "Invalid note id"}, status_code=400)
     await asyncio.to_thread(kill_note_kernel, _note_dir(thread_id))
     deleted = await _remove_folder(Path(PROJECTS_DIR) / thread_id)
-    await asyncio.to_thread(addons.run_hooks, addons.delete_hooks, thread_id)
-    addons.emit("note.delete", thread_id=thread_id)
+    if deleted:
+        await asyncio.to_thread(addons.run_hooks, addons.delete_hooks, thread_id)
+        addons.emit("note.delete", thread_id=thread_id)
     return JSONResponse({"success": True, "deleted": deleted})
 
 

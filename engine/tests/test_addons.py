@@ -269,6 +269,10 @@ class AddonTests(unittest.TestCase):
         self.assertEqual(deleted, ["dst"])
         self.assertEqual(self.events, [("note.copy", {"source_thread_id": "src", "thread_id": "dst"}),
                                        ("note.delete", {"thread_id": "dst"})])
+        # A note without a folder has nothing to delete: no hook runs and nothing is reported.
+        self.assertEqual(self.client.delete("/api/projects/dst").json(), {"success": True, "deleted": False})
+        self.assertEqual(deleted, ["dst"])
+        self.assertEqual(len(self.events), 2)
 
     def test_a_stored_upload_is_reported(self):
         addons.sinks.append(self.sink)
