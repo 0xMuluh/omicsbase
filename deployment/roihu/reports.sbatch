@@ -22,11 +22,15 @@ if [ ! -f "$image" ]; then
   exit 1
 fi
 mkdir -p "$state/home" "$state/projects"
+# OMICSBASE_ADDONS_DISABLED=1 in the submission turns off the image's add-ons in the job too.
+export APPTAINERENV_OMICSBASE_ADDONS_DISABLED=${OMICSBASE_ADDONS_DISABLED:-}
 
 # One report per session: its own folder only, and a home of its own so that sessions running
 # at the same time never share OpenHands settings, history or databases. A new report home
 # starts with the shared home's settings, saved secrets and tool configuration only: earlier
-# conversations, agent histories and working folders belong to other reports.
+# conversations, agent histories and working folders belong to other reports. It also gets
+# what the image keeps in the home it hides: the skills in ~/.agents/skills, and the plugin
+# folders (OMICSBASE_PLUGINS_DIR), which the agent server loads from ~/.agents/plugins.
 report=${REPORTS_REPORT:-}
 home=$state/home
 mounts=(--bind "$state/projects:/projects")
@@ -47,6 +51,14 @@ if [ -n "$report" ]; then
         cp -a "$state/home/$keep" "$home.new/$keep"
       fi
     done
+    apptainer exec --cleanenv --no-mount home,cwd --bind "$home.new:/mnt" "$image" sh -c '
+      if [ -d /home/openhands/.agents/skills ]; then mkdir -p /mnt/.agents && cp -a /home/openhands/.agents/skills /mnt/.agents/; fi
+      [ "$OMICSBASE_ADDONS_DISABLED" = 1 ] && exit
+      for p in "${OMICSBASE_PLUGINS_DIR:-/opt/omicsbase/plugins}"/*/; do
+        if [ -f "$p.claude-plugin/plugin.json" ] || [ -f "$p.plugin/plugin.json" ]; then
+          mkdir -p /mnt/.agents/plugins && cp -a "$p" /mnt/.agents/plugins/
+        fi
+      done'
     mv "$home.new" "$home"
   fi
   mounts=(--bind "$state/projects/$report:/projects/$report")
