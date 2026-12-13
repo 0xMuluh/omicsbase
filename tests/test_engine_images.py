@@ -119,6 +119,13 @@ class DockerfileTests(unittest.TestCase):
                 self.assertIn(f"r-packages.R {layer} {stage}", text)
 
 
+# The home, note and cache folders the LUMI-K and Rahti deployments set.
+FOLDERS = [("HOME", "/app/home"), ("PROJECTS_DIR", "/data/projects"),
+           ("EXPERIMENT_HUB_CACHE", "/data/cache/ExperimentHub"),
+           ("ANNOTATION_HUB_CACHE", "/data/cache/AnnotationHub"),
+           ("R_USER_CACHE_DIR", "/data/cache/R"), ("XDG_CACHE_HOME", "/data/cache/xdg")]
+
+
 class LumiKTests(unittest.TestCase):
     def test_push_script_copies_the_release_unchanged(self):
         script = (ROOT / "scripts" / "push_engine_lumik.sh").read_text()
@@ -128,11 +135,13 @@ class LumiKTests(unittest.TestCase):
     def test_manifests_set_what_the_image_no_longer_does(self):
         for manifest in ("deployment/lumi-k/engine.yaml", "deployment/rahti/engine.yaml"):
             text = (ROOT / manifest).read_text()
-            for name, value in [("HOME", "/app/home"), ("PROJECTS_DIR", "/data/projects"),
-                                ("EXPERIMENT_HUB_CACHE", "/data/cache/ExperimentHub"),
-                                ("ANNOTATION_HUB_CACHE", "/data/cache/AnnotationHub"),
-                                ("R_USER_CACHE_DIR", "/data/cache/R"), ("XDG_CACHE_HOME", "/data/cache/xdg")]:
+            for name, value in FOLDERS:
                 self.assertRegex(text, rf"- name: {name}\n\s+value: {re.escape(value)}\n", manifest)
+
+    def test_rollout_gives_the_running_deployment_the_same_folders(self):
+        docs = (ROOT / "docs" / "develop" / "production.qmd").read_text()
+        command = re.search(r"oc set env deploy/omicsbase-engine -c engine (.*?)\n\s*```", docs, re.S).group(1)
+        self.assertEqual(shlex.split(command.replace("\\\n", " ")), [f"{name}={value}" for name, value in FOLDERS])
 
 
 if __name__ == "__main__":
