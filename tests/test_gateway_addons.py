@@ -236,6 +236,10 @@ def assets(tmp_path):
     return register
 
 
+# A CORS preflight, which CORSMiddleware answers itself before any route runs.
+PREFLIGHT = {"Origin": "http://localhost:3080", "Access-Control-Request-Method": "GET"}
+
+
 def refused(client, **kw):
     with pytest.raises(WebSocketDenialResponse) as denial:
         with client.websocket_connect("/api/addon/ws", **kw):
@@ -249,9 +253,12 @@ def test_every_kind_of_addon_route_sits_behind_the_session_key(load, tmp_path, m
 
     assert client.get("/api/addon/static/pack.css").status_code == 401
     assert client.get("/api/addon/plain").status_code == 401
+    assert client.options("/api/addon/plain").status_code == 401
     assert refused(client) == 401
     assert client.get("/api/addon/static/pack.css", headers=KEY).text == "body {}"
     assert client.get("/api/addon/plain", headers=KEY).text == "plain"
+    assert client.options("/api/addon/plain", headers=KEY).text == "plain"
+    assert client.options("/api/addon/plain", headers=PREFLIGHT).status_code == 200
     with client.websocket_connect("/api/addon/ws", headers={**KEY}) as ws:
         assert ws.receive_text() == "hello"
     assert client.get("/api/omicsbase/health").status_code == 200
@@ -261,6 +268,7 @@ def test_every_kind_of_addon_route_needs_a_signed_in_user_in_a_local_install(loa
     secret = "a-test-secret-that-is-long-enough-for-hs256"
     monkeypatch.delenv("OMICSBASE_GATEWAY_MODE")
     monkeypatch.setenv("OMICSBASE_AUTH_SECRET", secret)
+    monkeypatch.setenv("DOMAIN_CLIENT", PREFLIGHT["Origin"])
     install(monkeypatch, AddOn("assets", assets(tmp_path)))
     client = TestClient(load("gateway.app").app)
     user = {"Cookie": "omicsbase_user_token=" + jwt.encode({"sub": "alice", "project_id": REPORT}, secret, algorithm="HS256")}
@@ -268,11 +276,15 @@ def test_every_kind_of_addon_route_needs_a_signed_in_user_in_a_local_install(loa
     for path in ("/api/addon/static/pack.css", "/api/addon/plain", "/api/addon/nowhere"):
         assert client.get(path).status_code == 401
         assert client.get(path, headers=KEY).status_code == 401
+    assert client.options("/api/addon/plain").status_code == 401
+    assert client.options("/api/addon/plain", headers=KEY).status_code == 401
     assert refused(client) == 401
     assert refused(client, headers={**KEY}) == 401
 
     assert client.get("/api/addon/static/pack.css", headers=user).text == "body {}"
     assert client.get("/api/addon/plain", headers=user).text == "plain"
+    assert client.options("/api/addon/plain", headers=user).text == "plain"
+    assert client.options("/api/addon/plain", headers=PREFLIGHT).status_code == 200
     assert client.get("/api/addon/nowhere", headers=user).status_code == 404
     with client.websocket_connect("/api/addon/ws", headers={**user}) as ws:
         assert ws.receive_text() == "hello"

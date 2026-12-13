@@ -91,16 +91,20 @@ app.include_router(publish_router)
 class AddonCallerCheck:
     """The core's caller check for whatever an add-on's register(app) added: routes, mounts and
     websockets alike. A request whose route, the first that matches in full, is not one of the
-    core routes needs the session key on Roihu and a signed-in user elsewhere, else 401."""
+    core routes needs the session key on Roihu and a signed-in user elsewhere, else 401. Only
+    CORS preflights pass unchecked: CORSMiddleware answers them itself, as Starlette's does for
+    an OPTIONS request with Origin and Access-Control-Request-Method."""
 
     def __init__(self, app, core_routes):
         self.app, self.core_routes = app, core_routes
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] in ("http", "websocket") and scope.get("method") != "OPTIONS":
-            route = next((r for r in app.router.routes if r.matches(scope)[0] == Match.FULL), None)
+        if scope["type"] in ("http", "websocket"):
             caller = HTTPConnection(scope)
-            if not any(route is core for core in self.core_routes) and not (
+            preflight = scope.get("method") == "OPTIONS" and "origin" in caller.headers \
+                and "access-control-request-method" in caller.headers
+            route = next((r for r in app.router.routes if r.matches(scope)[0] == Match.FULL), None)
+            if not preflight and not any(route is core for core in self.core_routes) and not (
                 has_session_key(caller) if ROIHU else get_authenticated_user(caller)
             ):
                 await Response(status_code=401)(scope, receive, send)
