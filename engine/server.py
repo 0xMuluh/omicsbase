@@ -862,7 +862,11 @@ async def handle_put_data_file(request: Request):
         partial.unlink(missing_ok=True)
     if target.is_symlink() or not target.is_file():
         return JSONResponse({"success": False, "error": "Invalid attachment target"}, status_code=409)
-    return JSONResponse({"success": True, "workspacePath": f"data/{filename}", "bytes": target.stat().st_size})
+    size = target.stat().st_size
+    if stored:
+        # The upload request names no user.
+        addons.emit("note.upload", thread_id=thread_id, user_id=None, path=f"data/{filename}", bytes=size)
+    return JSONResponse({"success": True, "workspacePath": f"data/{filename}", "bytes": size})
 
 
 def _without_data(source: Path):

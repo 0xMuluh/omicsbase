@@ -244,6 +244,23 @@ class AddonTests(unittest.TestCase):
         self.assertEqual(self.events, [("note.copy", {"source_thread_id": "src", "thread_id": "dst"}),
                                        ("note.delete", {"thread_id": "dst"})])
 
+    def test_a_stored_upload_is_reported(self):
+        addons.sinks.append(self.sink)
+
+        def put(name, body, file_id):
+            return self.client.put(f"/api/projects/note/data/{name}", content=body, headers={"X-File-Id": file_id})
+
+        self.assertEqual(put("counts.tsv", b"a\tb\n", "file-1").status_code, 200)
+        self.assertEqual(self.events, [("note.upload", {"thread_id": "note", "user_id": None,
+                                                        "path": "data/counts.tsv", "bytes": 4})])
+        # A kept copy, a name held by another upload, a file too large and a HEAD store nothing.
+        self.assertEqual(put("counts.tsv", b"a\tb\n", "file-1").status_code, 200)
+        self.assertEqual(put("counts.tsv", b"other\n", "file-2").status_code, 409)
+        with patch.object(server, "MAX_UPLOAD_BYTES", 4):
+            self.assertEqual(put("big.tsv", b"12345", "file-3").status_code, 413)
+        self.assertEqual(self.client.head("/api/projects/note/data/counts.tsv").status_code, 200)
+        self.assertEqual(len(self.events), 1)
+
     def test_startup_hooks_run_before_the_server_and_shutdown_hooks_after_sessions_are_saved(self):
         order = []
         addons.startup_hooks.extend([lambda: 1 / 0, lambda: order.append("startup")])
