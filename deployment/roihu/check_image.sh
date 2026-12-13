@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
 # Check a Reports image before pushing it, on the machine that built it (Docker):
 #
-#   deployment/roihu/check_image.sh <reports image> <engine image it was built on>
+#   deployment/roihu/check_image.sh <reports image> [<engine image it was built on> [<skills>]]
+#
+# The engine image defaults to ENGINE_IMAGE in .github/workflows/reports-image.yml; skills is a
+# comma list of folders in /opt/omicsbase/skills, by default scientific-report-writing.
 #
 # - the analysis Python /opt/venv is byte for byte the engine image's (file checksums and
 #   pip freeze), and `pip check` passes in it and in the agent venv /opt/agent-venv;
-# - R reports Bioconductor 3.24, Quarto is the Dockerfile's QUARTO_VERSION and the
-#   report-writing skill is in place;
+# - R reports Bioconductor 3.24, Quarto is the Dockerfile's QUARTO_VERSION and every
+#   expected skill has its SKILL.md;
 # - the Roihu entrypoint starts the agent server, automation and the gateway from the
 #   agent venv, the agent server keeps /opt/venv first on PATH for the agent's shells,
 #   and the session key is enforced;
 # - the local install's entrypoint gives no sudo and runs with umask 0002.
 # Prints one line per check and exits non-zero if any fails.
 set -uo pipefail
-image=${1:?reports image} engine=${2:?engine image}
+image=${1:?reports image}
+engine=${2:-$(sed -n 's/^  ENGINE_IMAGE: //p' .github/workflows/reports-image.yml)}
+skills=${3:-scientific-report-writing}
 fails=0
 ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; fails=$((fails + 1)); }
@@ -34,8 +39,10 @@ done
 want=$(sed -n 's/^ARG QUARTO_VERSION=//p' docker/openhands/Dockerfile)
 quarto=$(in_image "$image" "quarto --version" 2>&1)
 [ "$quarto" = "$want" ] && ok "Quarto $quarto" || bad "Quarto is $quarto, not $want"
-in_image "$image" "test -f /opt/omicsbase/skills/scientific-report-writing/SKILL.md" \
-  && ok "report-writing skill in /opt/omicsbase/skills" || bad "report-writing skill missing"
+for skill in ${skills//,/ }; do
+  in_image "$image" "test -f /opt/omicsbase/skills/$skill/SKILL.md" \
+    && ok "$skill skill in /opt/omicsbase/skills" || bad "$skill skill missing"
+done
 
 bioc=$(docker run --rm --entrypoint Rscript "$image" -e 'cat(R.version.string, "| Bioconductor", as.character(BiocManager::version()))' 2>&1)
 case "$bioc" in *"Bioconductor 3.24") ok "$bioc" ;; *) echo "$bioc"; bad "R does not report Bioconductor 3.24" ;; esac
