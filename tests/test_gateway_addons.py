@@ -198,6 +198,23 @@ def test_addon_routers_sit_behind_the_session_key(load, monkeypatch):
     assert client.get("/api/addon/ping", headers=KEY).json() == {"pong": True}
 
 
+def test_addon_routers_need_a_signed_in_user_in_a_local_install(load, monkeypatch):
+    secret = "a-test-secret-that-is-long-enough-for-hs256"
+    monkeypatch.delenv("OMICSBASE_GATEWAY_MODE")
+    monkeypatch.setenv("OMICSBASE_AUTH_SECRET", secret)
+    install(monkeypatch, AddOn("ping", ping))
+    client = TestClient(load("gateway.app").app)
+    ticket = jwt.encode({"sub": "alice", "aud": "omicsbase-openhands", "iss": "librechat"}, secret, algorithm="HS256")
+    cookie = jwt.encode({"sub": "alice", "project_id": REPORT}, secret, algorithm="HS256")
+
+    assert client.get("/api/addon/ping").status_code == 401
+    assert client.get("/api/addon/ping", headers=KEY).status_code == 401
+    assert client.get("/api/addon/ping", headers={"Authorization": "Bearer forged"}).status_code == 401
+    assert client.get("/api/addon/ping", headers={"Authorization": f"Bearer {ticket}"}).json() == {"pong": True}
+    assert client.get("/api/addon/ping", cookies={"omicsbase_user_token": cookie}).json() == {"pong": True}
+    assert client.get("/api/omicsbase/health").status_code == 200
+
+
 def test_a_failing_addon_is_logged_and_the_others_still_register(load, monkeypatch, caplog):
     def broken(app):
         raise RuntimeError("no licence")

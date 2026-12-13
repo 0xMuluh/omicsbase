@@ -8,11 +8,11 @@ import hmac
 import os
 from importlib.metadata import entry_points
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from gateway.auth import request_is_authorized
+from gateway.auth import request_is_authorized, require_user
 from gateway.core import ADDONS_DISABLED, ASSETS_DIR, ROIHU, get_session_api_key, logger
 from gateway.sessions import router as sessions_router
 from gateway.proxy import router as proxy_router
@@ -83,8 +83,11 @@ app.include_router(project_router)
 app.include_router(publish_router)
 
 # Add-on routers: each entry point in the group omicsbase.reports is a register(app), called
-# after the core routes. On Roihu the session-key middleware above guards them too.
+# after the core routes. Their routes get the core's caller check: the session key (middleware
+# above) on Roihu, a signed-in user elsewhere. FastAPI copies a router's dependencies into each
+# route and included router as it is added, so the core routes above stay as they are.
 if not ADDONS_DISABLED:
+    app.router.dependencies.append(Depends(require_user))
     for addon in sorted(entry_points(group="omicsbase.reports"), key=lambda ep: ep.name):
         try:
             addon.load()(app)
