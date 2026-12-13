@@ -28,10 +28,11 @@ export APPTAINERENV_OMICSBASE_ADDONS_DISABLED=${OMICSBASE_ADDONS_DISABLED:-}
 # One report per session: its own folder only, and a home of its own so that sessions running
 # at the same time never share OpenHands settings, history or databases. A new report home
 # starts with the shared home's settings, saved secrets and tool configuration only: earlier
-# conversations, agent histories and working folders belong to other reports. Unless add-ons
-# are off, it also gets what the image keeps in the home it hides: the skills in
-# ~/.agents/skills, and the plugin folders (OMICSBASE_PLUGINS_DIR), which the agent server
-# loads from ~/.agents/plugins.
+# conversations, agent histories and working folders belong to other reports. At every start,
+# report_home.sh in the image brings the home's copies of the image's skills (~/.agents/skills)
+# and plugin folders (OMICSBASE_PLUGINS_DIR, loaded from ~/.agents/plugins) in line with the
+# image and OMICSBASE_ADDONS_DISABLED. It runs in the image with only the home mounted, because
+# the agent can write the home.
 report=${REPORTS_REPORT:-}
 home=$state/home
 mounts=(--bind "$state/projects:/projects")
@@ -52,45 +53,13 @@ if [ -n "$report" ]; then
         cp -a "$state/home/$keep" "$home.new/$keep"
       fi
     done
-    # Each copied folder is listed in ~/.agents/.omicsbase-image; a folder that cannot be
-    # copied is logged and left out, and the report starts without it.
-    if [ "${OMICSBASE_ADDONS_DISABLED:-}" != 1 ]; then
-      apptainer exec --cleanenv --no-mount home,cwd --bind "$home.new:/mnt" "$image" sh -c '
-        add() {
-          mkdir -p "/mnt/.agents/$2" && cp -a "$1" "/mnt/.agents/$2/" \
-            && echo "$2/${1##*/}" >> /mnt/.agents/.omicsbase-image \
-            || { echo "Add-on folder $1 could not be copied into the report home; it is left out." >&2
-                 rm -rf "/mnt/.agents/$2/${1##*/}"; }
-        }
-        [ -x /home/openhands ] || echo "The image home /home/openhands cannot be read; the report home gets none of its skills." >&2
-        for s in /home/openhands/.agents/skills/*; do [ -e "$s" ] && add "$s" skills; done
-        for p in "${OMICSBASE_PLUGINS_DIR:-/opt/omicsbase/plugins}"/*; do
-          if [ -f "$p/.claude-plugin/plugin.json" ] || [ -f "$p/.plugin/plugin.json" ]; then add "$p" plugins; fi
-        done' || echo "The image's add-on folders could not be copied into $home; the report starts without them." >&2
-    fi
     mv "$home.new" "$home"
   fi
+  apptainer exec --cleanenv --no-mount home,cwd --bind "$home:/mnt" "$image" \
+    /opt/omicsbase/report_home.sh /mnt /home/openhands \
+    || echo "The image's add-on folders could not be brought up to date in $home." >&2
   mounts=(--bind "$state/projects/$report:/projects/$report")
   export APPTAINERENV_OMICSBASE_REPORT=$report
-fi
-# The agent server loads ~/.agents/plugins and ~/.agents/skills in every conversation
-# (openhands-sdk 1.68.0, openhands/sdk/plugin/discovery.py:32-35 and
-# openhands/sdk/skills/skill.py:955-956). With add-ons off, the folders a job copied there from
-# the image (those listed in ~/.agents/.omicsbase-image) wait in ~/.agents/.omicsbase-image-off
-# until add-ons are on again; the user's own folders stay where they are.
-if [ -f "$home/.agents/.omicsbase-image" ]; then
-  from=$home/.agents
-  to=$home/.agents/.omicsbase-image-off
-  if [ "${OMICSBASE_ADDONS_DISABLED:-}" != 1 ]; then
-    from=$to
-    to=$home/.agents
-  fi
-  while read -r d; do
-    if [ -e "$from/$d" ] && [ ! -e "$to/$d" ]; then
-      mkdir -p "$(dirname "$to/$d")" && mv "$from/$d" "$to/$d" \
-        || echo "Add-on folder $d could not be moved to $to." >&2
-    fi
-  done < "$home/.agents/.omicsbase-image"
 fi
 
 freeport() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
