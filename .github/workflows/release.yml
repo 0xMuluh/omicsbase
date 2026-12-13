@@ -1,6 +1,6 @@
 # Publish a release from its tag (2026.12.13, or 2026.12.13.2 for a second one that day):
-# push the three images of the local install to ghcr.io with that version, the engine
-# (engine-image.yml, with its tests), LibreChat from the librechat submodule and Reports from
+# push the three images of the local install to ghcr.io with that version: the engine
+# (engine-image.yml, with its tests), LibreChat from the librechat submodule, and Reports from
 # the openhands submodule on that engine. When all three are pushed, move latest to them and
 # attach images.json, the image of each with its digest, to the GitHub release, which is
 # created with notes from the merged pull requests if it does not exist yet
