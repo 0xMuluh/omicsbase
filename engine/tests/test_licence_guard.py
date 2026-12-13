@@ -78,14 +78,11 @@ class LicenceGuardTests(unittest.TestCase):
         self.assertIn(f"RuSirius: {REFUSED}", out)
         self.assertEqual(os.listdir(self.lib), [])
 
-    def test_package_installed_another_way_does_not_load(self):
-        # R CMD INSTALL with an empty site profile stands for any installer the guard does not see.
-        folder = fake_package(self.root, "Banksy")
-        empty = self.root / "empty.Rprofile"
-        empty.write_text("")
-        subprocess.run(["R", "CMD", "INSTALL", f"--library={self.lib}", str(folder)], check=True,
-                       capture_output=True, env=dict(os.environ, R_PROFILE=str(empty)))
-        self.assertTrue((self.lib / "Banksy" / "DESCRIPTION").exists())
+    def test_package_in_the_library_does_not_load(self):
+        # A package folder named Banksy, as any installer the guard does not see would leave it.
+        probe = fake_package(self.root, "omicsbaseGuardProbe")
+        rscript(f'install.packages("{probe}", lib = "{self.lib}", repos = NULL, type = "source")')
+        shutil.copytree(self.lib / "omicsbaseGuardProbe", self.lib / "Banksy")
         out = rscript(f'.libPaths(c("{self.lib}", .libPaths())); '
                       + caught("library(Banksy)") + '; cat("", requireNamespace("Banksy", quietly = TRUE), "")'
                       + '; cat(tryCatch(Banksy::hello(), error = function(e) "refused"))')
@@ -93,6 +90,12 @@ class LicenceGuardTests(unittest.TestCase):
         self.assertIn(" FALSE ", out)
         self.assertIn("refused", out)
         self.assertNotIn("hello from the package", out)
+
+    def test_guard_holds_with_vanilla(self):
+        # Notes start R with --vanilla, which skips the site profile.
+        code = caught(f'install.packages("Banksy", lib = "{self.lib}", repos = NULL)')
+        out = subprocess.run(["Rscript", "--vanilla", "-e", code], capture_output=True, text=True)
+        self.assertIn(f"Banksy: {REFUSED}", out.stdout + out.stderr)
 
     def test_other_packages_install_and_load(self):
         folder = fake_package(self.root, "omicsbaseGuardProbe")

@@ -47,11 +47,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     iqtree \
   && rm -rf /var/lib/apt/lists/*
 
-# The licence guard goes in before the packages, so a package that needs a restricted one
+# The licence guard, in R's system profile, which R runs even with --vanilla (notes start
+# R that way). It goes in before the packages, so a package that needs a restricted one
 # fails this build.
 COPY image/r-package-list.R image/r-packages.R image/licence-guard.R /tmp/r/
 RUN Rscript -e 'source("/tmp/r/r-package-list.R"); writeLines(licence_restricted, file.path(R.home("etc"), "omicsbase-restricted-packages"))' \
-  && { echo; cat /tmp/r/licence-guard.R; } >> "$(R RHOME)/etc/Rprofile.site"
+  && { echo; cat /tmp/r/licence-guard.R; } >> "$(R RHOME)/library/base/R/Rprofile"
 
 # R packages, in one layer per source so a failed later stage reuses the earlier ones.
 RUN Rscript /tmp/r/r-packages.R life cran

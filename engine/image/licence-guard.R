@@ -1,7 +1,8 @@
-# OmicsBase licence guard (engine/image/licence-guard.R, added by life.Dockerfile).
-# The packages named in omicsbase-restricted-packages, next to this file, have licences
-# that do not allow commercial use. R refuses to install them with install.packages,
-# which BiocManager::install and remotes also use, and to load them, however they were
+# OmicsBase licence guard (engine/image/licence-guard.R), added by life.Dockerfile to R's
+# system profile, which every R process runs, with --vanilla too. The packages named in
+# omicsbase-restricted-packages, in R's etc folder, have licences that do not allow
+# commercial use. R refuses to install them with install.packages, which
+# BiocManager::install and remotes also use, and to load them, however they were
 # installed. The academic image deletes that list, which turns the guard off.
 local(envir = new.env(parent = baseenv()), {
   restricted_file <- file.path(R.home("etc"), "omicsbase-restricted-packages")
@@ -47,7 +48,7 @@ local(envir = new.env(parent = baseenv()), {
       assign("install.packages", guarded_install, envir = utils)
       lockBinding("install.packages", utils)
     }
-    # Site profiles run before R loads its default packages, so utils is usually not loaded yet.
+    # The system profile runs before R loads its default packages, so utils is not loaded yet.
     if (isNamespaceLoaded("utils")) {
       guard_install()
     } else {

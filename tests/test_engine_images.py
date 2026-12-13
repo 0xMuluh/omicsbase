@@ -73,7 +73,9 @@ class DockerfileTests(unittest.TestCase):
 
     def test_life_installs_the_guard_before_its_packages(self):
         life = instructions(dockerfile("life"))
-        guard = next(i for i, line in enumerate(life) if "licence-guard.R" in line and "Rprofile.site" in line)
+        # R's system profile: notes start R with --vanilla, which skips Rprofile.site.
+        guard = next(i for i, line in enumerate(life)
+                     if "licence-guard.R" in line and '"$(R RHOME)/library/base/R/Rprofile"' in line)
         installs = [i for i, line in enumerate(life) if "r-packages.R life" in line]
         self.assertEqual(len(installs), 3)
         self.assertLess(guard, min(installs))
