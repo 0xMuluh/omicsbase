@@ -319,6 +319,12 @@ class BuildTests(unittest.TestCase):
             for name, word in (("Banksy", "Quokkaspatial"), ("imcRtools", "Wombatcells"), ("mia", "Zebrafinch"))
         ]))
         index_package_docs(docs, self.db)
+        # The porter tokenizer stores stems: quokkaspatial as quokkaspati, wombatcells as
+        # wombatcel. The stems are in the index and, as prefixes, in the text itself.
+        stems = (b"quokkaspati", b"wombatcel")
+        raw = self.db.read_bytes().lower()
+        for stem in stems:
+            self.assertIn(stem, raw)
         removed = remove_package_docs(self.db, ["Banksy", "imcRtools", "RTriangle"])
         self.assertGreater(removed, 0)
         self.assertEqual(self.rows("SELECT DISTINCT book_slug FROM bioc_knowledge WHERE book_slug LIKE 'pkg:%'"),
@@ -328,8 +334,8 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(search_bioc_knowledge("quokkaspatial", db_path=self.db)["matches"], [])
         self.assertEqual(search_bioc_knowledge("zebrafinch", db_path=self.db)["matches"][0]["book"], "pkg:mia")
         raw = self.db.read_bytes().lower()
-        self.assertNotIn(b"quokkaspatial", raw)
-        self.assertNotIn(b"wombatcells", raw)
+        for stem in stems:
+            self.assertNotIn(stem, raw)
         self.assertIn(b"zebrafinch", raw)
         self.assertEqual(remove_package_docs(self.db, ["Banksy"]), 0)
 
