@@ -75,13 +75,22 @@ if [ -n "$report" ]; then
 fi
 # The agent server loads ~/.agents/plugins and ~/.agents/skills in every conversation
 # (openhands-sdk 1.68.0, openhands/sdk/plugin/discovery.py:32-35 and
-# openhands/sdk/skills/skill.py:955-956). With add-ons off, an empty folder covers what an
-# earlier job copied there.
-if [ "${OMICSBASE_ADDONS_DISABLED:-}" = 1 ]; then
-  mkdir -p "$state/empty"
-  for d in plugins skills; do
-    [ -d "$home/.agents/$d" ] && mounts+=(--bind "$state/empty:/home/openhands/.agents/$d:ro")
-  done
+# openhands/sdk/skills/skill.py:955-956). With add-ons off, the folders a job copied there from
+# the image (those listed in ~/.agents/.omicsbase-image) wait in ~/.agents/.omicsbase-image-off
+# until add-ons are on again; the user's own folders stay where they are.
+if [ -f "$home/.agents/.omicsbase-image" ]; then
+  from=$home/.agents
+  to=$home/.agents/.omicsbase-image-off
+  if [ "${OMICSBASE_ADDONS_DISABLED:-}" != 1 ]; then
+    from=$to
+    to=$home/.agents
+  fi
+  while read -r d; do
+    if [ -e "$from/$d" ] && [ ! -e "$to/$d" ]; then
+      mkdir -p "$(dirname "$to/$d")" && mv "$from/$d" "$to/$d" \
+        || echo "Add-on folder $d could not be moved to $to." >&2
+    fi
+  done < "$home/.agents/.omicsbase-image"
 fi
 
 freeport() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
