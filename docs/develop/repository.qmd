@@ -20,7 +20,7 @@ Everything starts from one repository: [github.com/0xMuluh/omicsbase](https://gi
 | `knowledge/` | The list of books in the knowledge index (`sources.json`), their licences (`ATTRIBUTION.md`) and a README. |
 | `tests/` | Python tests for the Reports gateway, the router, the pairing connector and the knowledge setup, and a Node test for the note data bridge in `librechat/`. |
 | `docs/` | These docs, as a Quarto website. |
-| `.github/` | The workflows (`workflows/docs.yml` for these docs, `workflows/engine-image.yml` for the engine image, `workflows/root-tests.yml` for the tests in `tests/`) and the pull request template. |
+| `.github/` | The workflows (`workflows/docs.yml` for these docs, `workflows/engine-image.yml` for the engine image, `workflows/release.yml` for the release images, `workflows/root-tests.yml` for the tests in `tests/`) and the pull request template. |
 | `.env.example` | Settings template for running the full stack from source. See [Development loop](dev-loop.qmd#from-source). |
 | `LICENSE`, `licenses/`, `THIRD_PARTY_NOTICES.md` | Our MIT licence and the licences of the code we build on. |
 | `UPSTREAM.md` | Where the forks come from. |
