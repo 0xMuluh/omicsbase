@@ -93,7 +93,7 @@ On Linux, the session is then confined with Landlock, the kernel's sandbox for u
 - `scripts/setup_knowledge.py` downloads the books listed in `knowledge/sources.json`, each at a fixed commit, and indexes their chapters. It never runs the code in the books.
 - `scripts/build_package_knowledge.py` adds the help pages and vignettes of installed R packages.
 
-The database is not stored in Git. The engine image includes it if it exists when the image is built.
+The database is not stored in Git. The life-sciences image includes it without the help pages of packages whose licence bars commercial use, and `omicsbase-engine` includes all of it ([Engine images](images.qmd#knowledge)).
 
 ## A Reports session, step by step {#reports-flow}
 

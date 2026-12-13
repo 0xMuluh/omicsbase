@@ -137,7 +137,7 @@ Do not run `git pull` on the VM checkout as a deployment step. Move it to an exa
 
 ## Notes engine on LUMI-K {#engine}
 
-The LUMI-K image must run as a random non-root user. It is the released engine image with `deployment/rahti/Dockerfile` on top. The plain engine image fails there.
+LUMI-K runs the released engine image as it is, as a random user in group 0 ([Run as a random user](images.qmd#random-user)). The manifest sets its home and cache folders.
 
 1. Make the release, so that CI has pushed `ghcr.io/0xmuluh/omicsbase-engine:<version>` ([Make a release](contributing.qmd#release)).
 2. On the VM, sign in to LUMI-K with `oc login`, then sign root's Docker in to the LUMI-K registry:
@@ -146,13 +146,13 @@ The LUMI-K image must run as a random non-root user. It is the released engine i
    sudo docker login -u "$(oc whoami)" -p "$(oc whoami -t)" registry.apps.v1.lumi-k.eu
    ```
 
-3. Build, test and push the LUMI-K image from the VM checkout:
+3. Copy the release to the LUMI-K registry from the VM checkout:
 
    ```bash
    sudo scripts/push_engine_lumik.sh <version>
    ```
 
-   It pulls the release, adds the LUMI-K layer, starts it as a random user in group 0, pushes it and prints its name, `registry.apps.v1.lumi-k.eu/omicsbase-utu/omicsbase-engine:lumik-<version>`.
+   It pulls the release, tags it for LUMI-K, starts it as a random user in group 0, pushes it and prints its name, `registry.apps.v1.lumi-k.eu/omicsbase-utu/omicsbase-engine:lumik-<version>`.
 
 4. Switch the engine to it and wait for the rollout:
 

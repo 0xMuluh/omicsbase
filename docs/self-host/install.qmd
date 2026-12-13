@@ -165,6 +165,10 @@ Anyone who can open the address on this computer can create an account. Each acc
 
 Notes and Reports run on your computer. Your questions, code and what R prints go to the model provider you chose. Apart from that, OmicsBase downloads what it needs (the images, the example notes, and the R packages and public data you ask for), and the Reports page loads its font from Google Fonts.
 
+### Package licences {#package-licences}
+
+Notes and Reports come with R packages under their own licences. Five of them, or the service they use, do not allow commercial use: Banksy, RTriangle, imcRtools (it needs RTriangle), and RuSirius and RSirius (they drive SIRIUS, whose web services are for academic use only). If you use OmicsBase commercially, check these licences first. [Engine images](../develop/images.qmd) describes the image that leaves them out.
+
 ### Ollama on Linux {#ollama-linux}
 
 On Linux, Ollama normally accepts connections only from programs on the computer itself, and OmicsBase, inside Docker, cannot reach it. The install command then prints a note with the fix. See [Ollama is running but only for this machine's own programs](troubleshooting.qmd#ollama-local-only).

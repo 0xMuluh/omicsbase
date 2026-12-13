@@ -1,0 +1,67 @@
+---
+title: Engine images
+---
+
+The notes engine is built as three images, each on top of the one before. The University of Turku service and local installs run the top one, `omicsbase-engine`. An image of your own can start from any of them.
+
+| Image | Built from | Adds |
+| --- | --- | --- |
+| `omicsbase-base` | `engine/image/base.Dockerfile`, on `rocker/r-ver:4.6.2` | Ubuntu, R 4.6, the compilers and libraries R packages build against, Python with the engine's packages in `/opt/venv`, Quarto 1.11 and its pandoc, the general R packages (data handling, plots, models, reports), and the engine server. |
+| `omicsbase-life` | `engine/image/life.Dockerfile`, on `omicsbase-base` | Bioconductor's system libraries and setup, MAFFT and IQ-TREE, the life-sciences R packages, `mofapy2`, the knowledge index, and the licence guard. |
+| `omicsbase-engine` | `engine/image/academic.Dockerfile`, on `omicsbase-life` | The R packages whose licence, or the service they use, does not allow commercial use, and their help pages in the knowledge index. |
+
+`omicsbase-life` holds no file of the restricted packages in any of its layers. An image built from it for commercial use starts clean.
+
+## The package lists {#lists}
+
+`engine/image/r-package-list.R` is the only list of R packages. It has one list per layer and source:
+
+- `base_cran_packages`: general tools, for any field;
+- `life_cran_packages`, `life_bioc_packages`, `life_github_packages`: life sciences;
+- `academic_bioc_packages`, `academic_github_packages`: Banksy, imcRtools and RuSirius;
+- `licence_restricted`: those three and two they bring in: RTriangle (CC BY-NC-SA 4.0), which imcRtools imports, and RSirius, which RuSirius uses to drive SIRIUS, whose web services are for academic use only.
+
+`engine/image/r-packages.R` installs one layer and source, for example `Rscript r-packages.R life bioc`, with the dependencies each package needs to load. Python packages are listed in `engine/requirements.txt` (the engine server, in the base) and `engine/image/requirements-life.txt` (`mofapy2`).
+
+### Add a package {#add-a-package}
+
+1. Choose the layer. A package goes in the base when any field could use it and nothing it needs comes from Bioconductor. It goes in the life layer when its use is biological. It goes in the academic layer, and in `licence_restricted`, when its licence or a service it needs bars commercial use.
+2. Add it to the list of that layer and source.
+3. Rebuild the images ([Development loop](dev-loop.qmd#from-source-build)).
+
+`engine/tests/test_image_layers.py` checks that no package is listed twice, that `licence_restricted` packages are listed only in the academic layer, and that each image holds the packages of its own layers and none of the layers above.
+
+## The licence guard {#licence-guard}
+
+The life image adds `engine/image/licence-guard.R` to R's system profile (`library/base/R/Rprofile` in R's home) and writes the names in `licence_restricted` to `omicsbase-restricted-packages` in R's `etc` folder. R runs the system profile at every start, with `--vanilla` too, which is how notes start R. Every R process in the image then:
+
+- refuses `install.packages` for those packages, by name, package file or source folder; `BiocManager::install` and `remotes` install through it;
+- refuses to load them, however they reached a library, so `library()`, `requireNamespace()` and `pkg::fn` fail with the same message.
+
+The message names the package and says the image leaves it out because its licence, or the service it uses, does not allow commercial use. The guard applies in notes, in Reports and while the life image is built, so a life-sciences package that needs a restricted one fails the build.
+
+The academic image deletes `omicsbase-restricted-packages` before it installs its packages, which turns the guard off. `engine/tests/test_licence_guard.py` runs in the life image and installs small local packages with the restricted names through each route.
+
+## The knowledge index {#knowledge}
+
+The life image copies `engine/knowledge/knowledge.db` in a separate build stage, deletes the help pages and vignettes of the `licence_restricted` packages, and rebuilds the file so none of their text is left. Only that cleaned file enters the image. The academic image copies the full index over it.
+
+The base image has no knowledge index: every book in it is a life-sciences book.
+
+## Build the images {#build}
+
+`scripts/build_engine.py` builds the three images in order with the tag `dev`. `--last base` or `--last life` stops after that image. The life build needs `engine/knowledge/knowledge.db`; see [Development loop](dev-loop.qmd#from-source-build).
+
+By hand, from the repository root:
+
+```bash
+docker build -f engine/image/base.Dockerfile -t omicsbase-base:dev engine
+docker build -f engine/image/life.Dockerfile --build-arg BASE_IMAGE=omicsbase-base:dev -t omicsbase-life:dev engine
+docker build -f engine/image/academic.Dockerfile --build-arg LIFE_IMAGE=omicsbase-life:dev -t omicsbase-engine:dev engine
+```
+
+The engine folder is the build context for all three. The GitHub API can refuse the GitHub installs from a shared address; with a token in `GITHUB_PAT`, add `--secret id=github_pat,env=GITHUB_PAT` to the life and academic builds.
+
+## Run as a random user {#random-user}
+
+Kubernetes platforms such as LUMI-K start the container as a random user in group 0. In the base image, `/app/projects` and `/app/home` belong to group 0 and are group-writable, so every image runs there unchanged. The deployment sets `HOME` and the cache folders (`deployment/lumi-k/engine.yaml`).
