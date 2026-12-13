@@ -865,8 +865,10 @@ async def handle_put_data_file(request: Request):
         return JSONResponse({"success": False, "error": "Invalid attachment target"}, status_code=409)
     size = target.stat().st_size
     if stored and addons.sinks:
-        # The upload request names no user.
-        await asyncio.to_thread(addons.emit, "note.upload", thread_id=thread_id, user_id=None,
+        # LibreChat names the uploader in X-User-Id; it is used only in the event.
+        user_id = request.headers.get("x-user-id")
+        await asyncio.to_thread(addons.emit, "note.upload", thread_id=thread_id,
+                                user_id=user_id if user_id and len(user_id) <= 64 else None,
                                 path=f"data/{filename}", bytes=size)
     return JSONResponse({"success": True, "workspacePath": f"data/{filename}", "bytes": size})
 

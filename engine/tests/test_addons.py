@@ -312,6 +312,10 @@ class AddonTests(unittest.TestCase):
             self.assertEqual(put("big.tsv", b"12345", "file-3").status_code, 413)
         self.assertEqual(self.client.head("/api/projects/note/data/counts.tsv").status_code, 200)
         self.assertEqual(len(self.events), 1)
+        # X-User-Id names the uploader; a name over 64 characters is left out.
+        for name, user_id in (("a.tsv", "user-1"), ("b.tsv", "u" * 64), ("c.tsv", "u" * 65)):
+            self.client.put(f"/api/projects/note/data/{name}", content=b"a\n", headers={"X-User-Id": user_id})
+        self.assertEqual([fields["user_id"] for _, fields in self.events[1:]], ["user-1", "u" * 64, None])
 
     def test_startup_hooks_run_before_the_server_and_shutdown_hooks_after_sessions_are_saved(self):
         order = []
