@@ -646,7 +646,8 @@ async def _lifespan_saving_sessions(application):
     async with _serve_lifespan(application) as state:
         yield state
     await asyncio.to_thread(save_all_kernels)
-    await asyncio.to_thread(addons.run_hooks, addons.shutdown_hooks)
+    if addons.shutdown_hooks:
+        await asyncio.to_thread(addons.run_hooks, addons.shutdown_hooks)
 
 
 app.router.lifespan_context = _lifespan_saving_sessions
