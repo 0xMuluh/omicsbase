@@ -4,6 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
@@ -30,6 +31,16 @@ def run_step(script, tmp_path, **env):
     script = script.replace("${{ github.token }}", "token").replace("${{ github.actor }}", "ci")
     return subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, env=env, input="", check=True,
                           capture_output=True, text=True)
+
+
+def fake(tmp_path, name, script):
+    """A command on PATH that runs `script` in sh; returns the PATH to use."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    command = bin_dir / name
+    command.write_text("#!/bin/sh\n" + script)
+    command.chmod(0o755)
+    return f"{bin_dir}:/usr/bin:/bin"
 
 
 def test_release_tags_are_calver():
@@ -65,15 +76,33 @@ def test_images_json_names_the_three_images(tmp_path):
         "engine": ENGINE, "librechat": LIBRECHAT, "reports": REPORTS}
 
 
+def test_librechat_push_outputs_the_labelled_image_with_its_digest(tmp_path):
+    librechat = load("release.yml")["jobs"]["librechat"]
+    assert '--tag "$IMAGE"' in step(librechat, "Build")["run"]
+    # Records each call, keeps the Dockerfile piped to build and prints a digest on inspect.
+    path = fake(tmp_path, "docker", 'if [ "$1" = build ]; then cat > "$DOCKERFILE"; else cat >/dev/null; fi\n'
+                                    'echo "$@" >> "$CALLS"\n'
+                                    'if [ "$1 $2 $3" = "buildx imagetools inspect" ]; then echo "sha256:' + "d" * 64 + '"; fi\n')
+    calls, dockerfile, output = tmp_path / "calls", tmp_path / "Dockerfile", tmp_path / "output"
+    run_step(step(librechat, "Push")["run"], tmp_path, PATH=path, CALLS=str(calls), DOCKERFILE=str(dockerfile),
+             GITHUB_OUTPUT=str(output), VERSION="2026.12.13", **librechat["env"])
+    image = "ghcr.io/0xmuluh/omicsbase-librechat:2026.12.13"
+    assert calls.read_text().splitlines() == [
+        "login ghcr.io -u ci --password-stdin",
+        f"build -t {image} -",
+        f"push {image}",
+        f"buildx imagetools inspect {image} --format {{{{.Manifest.Digest}}}}"]
+    assert dockerfile.read_text().splitlines()[0] == "FROM omicsbase-librechat:ci"
+    assert "org.opencontainers.image.source=https://github.com/0xMuluh/omicsbase" in dockerfile.read_text()
+    assert "org.opencontainers.image.version=2026.12.13" in dockerfile.read_text()
+    assert output.read_text() == f"image={image}@sha256:{'d' * 64}\n"
+
+
 def test_latest_moves_to_each_digest(tmp_path):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    docker = bin_dir / "docker"
-    docker.write_text('#!/bin/sh\ncat >/dev/null\necho "$@" >> "$CALLS"\n')
-    docker.chmod(0o755)
+    path = fake(tmp_path, "docker", 'cat >/dev/null\necho "$@" >> "$CALLS"\n')
     calls = tmp_path / "calls"
     run_step(step(load("release.yml")["jobs"]["release"], "Move latest")["run"], tmp_path,
-             PATH=f"{bin_dir}:/usr/bin:/bin", CALLS=str(calls),
+             PATH=path, CALLS=str(calls),
              ENGINE=ENGINE, LIBRECHAT=LIBRECHAT, REPORTS=REPORTS)
     lines = calls.read_text().splitlines()
     assert lines[0] == "login ghcr.io -u ci --password-stdin"
@@ -81,3 +110,15 @@ def test_latest_moves_to_each_digest(tmp_path):
         f"buildx imagetools create --tag ghcr.io/0xmuluh/omicsbase-{name}:latest "
         f"ghcr.io/0xmuluh/omicsbase-{name}@sha256:{digit * 64}"
         for name, digit in [("engine", "a"), ("librechat", "b"), ("reports", "c")]]
+
+
+@pytest.mark.parametrize("exists, command", [
+    (True, "release upload 2026.12.13 images.json --clobber"),
+    (False, "release create 2026.12.13 images.json --verify-tag --generate-notes")])
+def test_images_json_goes_to_the_github_release(tmp_path, exists, command):
+    path = fake(tmp_path, "gh", 'echo "$@" >> "$CALLS"\n'
+                                'if [ "$1 $2" = "release view" ]; then exit "$VIEW"; fi\n')
+    calls = tmp_path / "calls"
+    run_step(step(load("release.yml")["jobs"]["release"], "GitHub release")["run"], tmp_path,
+             PATH=path, CALLS=str(calls), VERSION="2026.12.13", VIEW="0" if exists else "1")
+    assert calls.read_text().splitlines() == ["release view 2026.12.13", command]
