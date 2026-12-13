@@ -140,5 +140,34 @@ class ReticulatePythonTests(unittest.TestCase):
         self.assertEqual(self.reticulate_python("/srv/py/bin/python"), "/srv/py/bin/python")
 
 
+class EnvAllowTests(unittest.TestCase):
+    ENV = {"DB_HOST": "db", "DB_PORT": "5432", "REDIS_PORT": "6379", "MLFLOW_TRACKING_URI": "http://mlflow",
+           "MLFLOW_TOKEN": "t", "R_API_KEY": "k"}
+
+    def session_env(self, allow=None):
+        extra = {} if allow is None else {"OMICSBASE_SANDBOX_ENV_ALLOW": allow}
+        with patch.dict(os.environ, {**self.ENV, **extra}):
+            return sandbox.session_env(Path("/h"), Path("/t"))
+
+    def test_nothing_more_passes_by_default(self):
+        env = self.session_env()
+        self.assertFalse(set(self.ENV) & set(env))
+        self.assertEqual((env["HOME"], env["TMPDIR"]), ("/h", "/t"))
+
+    def test_listed_names_and_prefixes_pass(self):
+        env = self.session_env(" DB_HOST, MLFLOW_* ,,")
+        self.assertEqual(env["DB_HOST"], "db")
+        self.assertEqual(env["MLFLOW_TRACKING_URI"], "http://mlflow")
+        self.assertNotIn("MLFLOW_TOKEN", env)
+        self.assertNotIn("DB_PORT", env)
+        self.assertNotIn("OMICSBASE_SANDBOX_ENV_ALLOW", env)
+
+    def test_a_denied_name_passes_only_when_listed_exactly(self):
+        env = self.session_env("DB_PORT,REDIS_*,R_API_*")
+        self.assertEqual(env["DB_PORT"], "5432")
+        self.assertNotIn("REDIS_PORT", env)
+        self.assertNotIn("R_API_KEY", env)
+
+
 if __name__ == "__main__":
     unittest.main()
