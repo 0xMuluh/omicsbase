@@ -9,7 +9,10 @@ import httpx
 import jwt
 import pytest
 from fastapi import APIRouter
+from fastapi.responses import PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
 
 GATEWAY_PARENT = Path(__file__).resolve().parents[1] / "docker" / "openhands"
 REPORT = "0123456789abcdef01234567"
@@ -212,6 +215,76 @@ def test_addon_routers_need_a_signed_in_user_in_a_local_install(load, monkeypatc
     assert client.get("/api/addon/ping", headers={"Authorization": "Bearer forged"}).status_code == 401
     assert client.get("/api/addon/ping", headers={"Authorization": f"Bearer {ticket}"}).json() == {"pong": True}
     assert client.get("/api/addon/ping", cookies={"omicsbase_user_token": cookie}).json() == {"pong": True}
+    assert client.get("/api/omicsbase/health").status_code == 200
+
+
+def assets(tmp_path):
+    """An add-on whose routes carry no FastAPI dependencies: a static mount, a plain route and a websocket."""
+    (tmp_path / "static").mkdir()
+    (tmp_path / "static" / "pack.css").write_text("body {}")
+
+    def register(app):
+        app.mount("/api/addon/static", StaticFiles(directory=str(tmp_path / "static")))
+        app.add_route("/api/addon/plain", lambda request: PlainTextResponse("plain"))
+
+        @app.websocket_route("/api/addon/ws")
+        async def hello(websocket):
+            await websocket.accept()
+            await websocket.send_text("hello")
+            await websocket.close()
+
+    return register
+
+
+def refused(client, **kw):
+    with pytest.raises(WebSocketDenialResponse) as denial:
+        with client.websocket_connect("/api/addon/ws", **kw):
+            pass
+    return denial.value.status_code
+
+
+def test_every_kind_of_addon_route_sits_behind_the_session_key(load, tmp_path, monkeypatch):
+    install(monkeypatch, AddOn("assets", assets(tmp_path)))
+    client = TestClient(load("gateway.app").app)
+
+    assert client.get("/api/addon/static/pack.css").status_code == 401
+    assert client.get("/api/addon/plain").status_code == 401
+    assert refused(client) == 401
+    assert client.get("/api/addon/static/pack.css", headers=KEY).text == "body {}"
+    assert client.get("/api/addon/plain", headers=KEY).text == "plain"
+    with client.websocket_connect("/api/addon/ws", headers={**KEY}) as ws:
+        assert ws.receive_text() == "hello"
+    assert client.get("/api/omicsbase/health").status_code == 200
+
+
+def test_every_kind_of_addon_route_needs_a_signed_in_user_in_a_local_install(load, tmp_path, monkeypatch):
+    secret = "a-test-secret-that-is-long-enough-for-hs256"
+    monkeypatch.delenv("OMICSBASE_GATEWAY_MODE")
+    monkeypatch.setenv("OMICSBASE_AUTH_SECRET", secret)
+    install(monkeypatch, AddOn("assets", assets(tmp_path)))
+    client = TestClient(load("gateway.app").app)
+    user = {"Cookie": "omicsbase_user_token=" + jwt.encode({"sub": "alice", "project_id": REPORT}, secret, algorithm="HS256")}
+
+    for path in ("/api/addon/static/pack.css", "/api/addon/plain", "/api/addon/nowhere"):
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers=KEY).status_code == 401
+    assert refused(client) == 401
+    assert refused(client, headers={**KEY}) == 401
+
+    assert client.get("/api/addon/static/pack.css", headers=user).text == "body {}"
+    assert client.get("/api/addon/plain", headers=user).text == "plain"
+    assert client.get("/api/addon/nowhere", headers=user).status_code == 404
+    with client.websocket_connect("/api/addon/ws", headers={**user}) as ws:
+        assert ws.receive_text() == "hello"
+    assert client.get("/api/omicsbase/health").status_code == 200
+
+
+def test_without_addons_the_local_gateway_answers_as_before(load, monkeypatch):
+    monkeypatch.delenv("OMICSBASE_GATEWAY_MODE")
+    monkeypatch.setenv("OMICSBASE_AUTH_SECRET", "a-test-secret-that-is-long-enough-for-hs256")
+    install(monkeypatch)
+    client = TestClient(load("gateway.app").app)
+    assert client.get("/api/addon/ping").status_code == 404
     assert client.get("/api/omicsbase/health").status_code == 200
 
 
