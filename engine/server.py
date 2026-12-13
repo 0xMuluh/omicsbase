@@ -28,7 +28,7 @@ from engine.kernel.note_kernel import (
 )
 from engine.knowledge.book_refs import log_lookups
 from engine.knowledge.search import search_bioc_knowledge
-from engine import literature
+from engine import addons, literature
 from engine import note_pods, note_workers
 
 PROJECTS_DIR = os.environ.get("PROJECTS_DIR", "/app/projects")
@@ -50,10 +50,7 @@ logger = logging.getLogger("engine")
 os.umask(0o002)
 os.makedirs(PROJECTS_DIR, exist_ok=True)
 
-# Initialize MCP Server for NoteThreads
-mcp = MCPServer(
-    name="OmicsBaseNoteThreads",
-    instructions=(
+NOTE_INSTRUCTIONS = (
         "OmicsBase NoteThreads: a persistent R/Bioconductor session per note, with the\n"
         "curated Bioconductor books and installed-package documentation.\n\n"
         "Before you write code:\n"
@@ -124,7 +121,10 @@ mcp = MCPServer(
         "- Do the step the user asked for, show the result, then stop and suggest the\n"
         "  next step rather than doing it.\n"
         "- Answer each question with one main analysis. Offer other versions (another\n"
-        "  filter, subset or model) as next steps; run them only when the user asks.\n\n"
+        "  filter, subset or model) as next steps; run them only when the user asks."
+)
+# Left out with OMICSBASE_LITERATURE=off, along with the search_literature tool.
+LITERATURE_INSTRUCTIONS = (
         "Comparing a result with the literature:\n"
         "- When you report a finding (a difference, an association, a pattern), call\n"
         "  search_literature once with the finding: the taxon or feature, the direction,\n"
@@ -137,6 +137,17 @@ mcp = MCPServer(
         "- For anything else from the web (package pages, documentation, news), use web\n"
         "  search when it is on, and prefer bioconductor.org's current release pages over\n"
         "  older copies on mirrors."
+)
+
+# Add-ons' instructions join the core's here: MCPServer fixes them at construction.
+_ADDONS = addons.load()
+
+# Initialize MCP Server for NoteThreads
+mcp = MCPServer(
+    name="OmicsBaseNoteThreads",
+    instructions="\n\n".join(
+        [NOTE_INSTRUCTIONS] + ([LITERATURE_INSTRUCTIONS] if literature.ENABLED else [])
+        + addons.instructions(_ADDONS)
     ),
 )
 
@@ -196,16 +207,17 @@ def _note_dir(thread_id):
     return os.path.join(PROJECTS_DIR, thread_id)
 
 
-def _run_cell(code, thread_id, timeout_seconds, execution_id=None, wait=True):
+def _run_cell(code, thread_id, timeout_seconds, execution_id=None, wait=True, language="r", user_id=None):
     """Run one cell and return its result. A cell with an execution id also leaves a status
     record, read by /api/executions. `wait` false: the caller follows that record, so the
-    cell may wait for the note's pod as long as it takes."""
+    cell may wait for the note's pod as long as it takes. A language other than "r" runs
+    with an add-on's executor; user_id is only passed on in events."""
     cancel_path = _cancel_path(thread_id, execution_id)
     report = cell_status.reporter(_note_dir(thread_id), execution_id)
     if note_pods.ENABLED:
         # The note's own pod runs the cell, takes the note's lock and sees cancel flags.
         payload = {"code": code, "thread_id": thread_id, "execution_id": execution_id,
-                   "timeout_seconds": timeout_seconds}
+                   "timeout_seconds": timeout_seconds, "language": language, "user_id": user_id}
         report("starting_pod")
         result = note_pods.run_cell(
             thread_id, payload, timeout_seconds + R_START_SECONDS + 60 if wait else None,
@@ -228,20 +240,27 @@ def _run_cell(code, thread_id, timeout_seconds, execution_id=None, wait=True):
                 result = {"success": False, "cancelled": True, "error": "Cancelled",
                           "markdown": "Execution cancelled before starting."}
             else:
-                result = execute_note_cell(
+                cell = {"thread_id": thread_id, "execution_id": execution_id, "language": language,
+                        "user_id": user_id}
+                addons.emit("cell.start", **cell)
+                execute = execute_note_cell if language == "r" else addons.executors[language]
+                result = execute(
                     projects_dir=PROJECTS_DIR, thread_id=thread_id, code=code, base_url=BASE_URL,
                     timeout_seconds=timeout_seconds, cancel_check=lambda: os.path.exists(cancel_path),
                     on_status=report,
                 )
+                addons.emit("cell.finish", **cell, success=bool(result.get("success")),
+                            cancelled=bool(result.get("cancelled")),
+                            files=[f["path"] for f in result.get("files") or []])
     finally:
         Path(cancel_path).unlink(missing_ok=True)
     report("done", done=True, result=result)
     return result
 
 
-def _run_cell_in_background(code, thread_id, timeout_seconds, execution_id):
+def _run_cell_in_background(code, thread_id, timeout_seconds, execution_id, language, user_id):
     try:
-        _run_cell(code, thread_id, timeout_seconds, execution_id, wait=False)
+        _run_cell(code, thread_id, timeout_seconds, execution_id, wait=False, language=language, user_id=user_id)
     except Exception as exc:
         logger.exception("cell %s of note %s failed", execution_id, thread_id)
         message = f"Execution failed: {exc}"
@@ -315,20 +334,23 @@ def _log_knowledge_lookups(thread_id, result):
 
 
 
-@mcp.tool(
-    name="search_literature",
-    description=(
-        "Search published papers and preprints (Europe PMC: PubMed, PubMed Central and preprint servers) "
-        "to compare a result with the literature. Query with the finding: the taxon or feature, the "
-        "direction, the condition, the sample type and the organism. Returns title, authors, journal, "
-        "year, DOI or PMID and the start of each abstract. Cite only papers this tool returned, each "
-        "with its DOI or PMID."
-    )
-)
 async def search_literature(query: str, limit: int = 5, thread_id: str = "") -> str:
     """Europe PMC search for a note. 'thread_id' is the note the search is made for; its
     searches are logged there, and a reply's citations are checked against that log."""
     return await asyncio.to_thread(_search_literature, query, limit, thread_id)
+
+
+if literature.ENABLED:
+    mcp.tool(
+        name="search_literature",
+        description=(
+            "Search published papers and preprints (Europe PMC: PubMed, PubMed Central and preprint servers) "
+            "to compare a result with the literature. Query with the finding: the taxon or feature, the "
+            "direction, the condition, the sample type and the organism. Returns title, authors, journal, "
+            "year, DOI or PMID and the start of each abstract. Cite only papers this tool returned, each "
+            "with its DOI or PMID."
+        )
+    )(search_literature)
 
 
 def _search_literature(query, limit, thread_id):
@@ -604,7 +626,8 @@ app = mcp.sse_app(
 
 # The R sessions are child processes and get no signal of their own when the engine is
 # stopped (e.g. Rahti moving the pod), so save them during the app's shutdown. Exit
-# hooks would be too late: uvicorn re-raises SIGTERM after shutting down.
+# hooks would be too late: uvicorn re-raises SIGTERM after shutting down. Add-ons' shutdown
+# hooks run after that.
 _serve_lifespan = app.router.lifespan_context
 
 
@@ -613,6 +636,7 @@ async def _lifespan_saving_sessions(application):
     async with _serve_lifespan(application) as state:
         yield state
     await asyncio.to_thread(save_all_kernels)
+    await asyncio.to_thread(addons.run_hooks, addons.shutdown_hooks)
 
 
 app.router.lifespan_context = _lifespan_saving_sessions
@@ -658,6 +682,13 @@ async def handle_execute(request: Request):
         return JSONResponse({"success": False, "error": "Code cannot be empty"}, status_code=400)
     if not _NOTE_ID.match(str(thread_id)):
         return JSONResponse({"success": False, "error": "Invalid note id"}, status_code=400)
+    language = data.get("language") or "r"
+    if language != "r" and not (isinstance(language, str) and language in addons.executors):
+        return JSONResponse({"success": False, "error": f"Unknown cell language: {language}"}, status_code=400)
+    user_id = data.get("user_id")
+    if user_id is not None and not (isinstance(user_id, str) and len(user_id) <= 64):
+        return JSONResponse({"success": False, "error": "user_id must be a string of at most 64 characters"},
+                            status_code=400)
 
     execution_id = data.get("execution_id")
     if data.get("wait") is False:
@@ -671,12 +702,14 @@ async def handle_execute(request: Request):
         phase = "starting_pod" if note_pods.ENABLED else "waiting_for_cell"
         cell_status.start(_note_dir(thread_id), execution_id, phase)
         threading.Thread(
-            target=_run_cell_in_background, args=(code, thread_id, timeout_seconds, execution_id),
+            target=_run_cell_in_background,
+            args=(code, thread_id, timeout_seconds, execution_id, language, user_id),
             name=f"cell-{execution_id}", daemon=True,
         ).start()
         return JSONResponse({"execution_id": execution_id, "phase": phase}, status_code=202)
 
-    result = await asyncio.to_thread(_run_cell, code, thread_id, timeout_seconds, execution_id)
+    result = await asyncio.to_thread(_run_cell, code, thread_id, timeout_seconds, execution_id,
+                                     language=language, user_id=user_id)
     if result.get("cancelled"):
         result["success"] = False
     return JSONResponse(result)
@@ -859,6 +892,7 @@ async def handle_copy_note(request: Request):
         ignore=_SESSION_RUNTIME_FILES if include_data else _without_data(source),
         symlinks=True, dirs_exist_ok=True,
     )
+    addons.emit("note.copy", source_thread_id=source_id, thread_id=target_id)
     return JSONResponse({"success": True, "copied": True})
 
 
@@ -880,6 +914,8 @@ async def handle_delete_note(request: Request):
         return JSONResponse({"success": False, "error": "Invalid note id"}, status_code=400)
     await asyncio.to_thread(kill_note_kernel, _note_dir(thread_id))
     deleted = await _remove_folder(Path(PROJECTS_DIR) / thread_id)
+    await asyncio.to_thread(addons.run_hooks, addons.delete_hooks, thread_id)
+    addons.emit("note.delete", thread_id=thread_id)
     return JSONResponse({"success": True, "deleted": deleted})
 
 
@@ -1001,10 +1037,16 @@ async def handle_project_status(request: Request):
 
 app.add_route("/api/projects/{project_id}/status", handle_project_status, methods=["GET"])
 
+# Add-ons' tools and routes, ahead of the catch-all /projects mount.
+addons.register(_ADDONS, addons.EngineContext(
+    mcp=mcp, app=app, projects_dir=PROJECTS_DIR, base_url=BASE_URL, internal_secret_check=_internal_caller,
+))
+
 # Serve generated plots, tables, and Quarto sites directly to the browser
 app.mount("/projects", StaticFiles(directory=PROJECTS_DIR, html=True), name="projects")
 
-if __name__ == "__main__":
+
+def main():
     import uvicorn
     print("Starting NoteThreads MCP & Execution Server on 0.0.0.0:8001...")
     if note_pods.ENABLED:
@@ -1014,4 +1056,9 @@ if __name__ == "__main__":
         start_reaper()
         if session_memory.LIMIT:
             session_memory.start_watchdog()
+    addons.run_hooks(addons.startup_hooks)
     uvicorn.run(app, host="0.0.0.0", port=8001)
+
+
+if __name__ == "__main__":
+    main()
