@@ -76,7 +76,7 @@ def patch(script: str) -> str:
     # conversation. Roihu runs the same step from reports.sbatch for each report home.
     script = _insert_after(script, "log() { printf '[agent-canvas] %s\\n' \"$*\"; }\n",
                            "# OmicsBase: report files stay writable for the engine, in the same group.\numask 002\n"
-                           "# OmicsBase: the image's skills and plugins in ~/.agents, in line with the kill switch.\n"
+                           "# OmicsBase: the image's plugin folders in ~/.agents, in line with the kill switch.\n"
                            '/opt/omicsbase/report_home.sh "$HOME" /home/openhands'
                            ' || log "The add-on folders in $HOME/.agents could not be brought up to date."\n')
     return add_gateway(use_agent_venv(script))
