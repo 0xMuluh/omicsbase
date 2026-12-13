@@ -1,6 +1,8 @@
 #!/bin/sh
-# Keep a report home's add-on folders in line with the running image, at every job start.
-# reports.sbatch runs it inside the image with only the report home mounted:
+# Keep a report home's add-on folders in line with the running image, at every start.
+# reports.sbatch runs it inside the image with only the report home mounted; in the local
+# install the patched entrypoint runs it for the gateway user's home, which is the image home
+# (docker/openhands/patch_entrypoint.py). Both use /opt/omicsbase/report_home.sh:
 #
 #   report_home.sh <report home> <image home>
 #

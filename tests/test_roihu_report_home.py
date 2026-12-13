@@ -147,3 +147,17 @@ def test_a_symbolic_link_in_place_of_the_list_is_never_written_through(tmp_path,
     assert sync(home, image).returncode == 0
     assert not target.exists()
     assert not (home / ".agents" / ".omicsbase-image").is_symlink()
+
+
+def test_the_image_home_itself_gets_the_plugins_and_keeps_its_skills(tmp_path, image):
+    """The local install runs the step for the gateway user's home, which is the image home."""
+    image_home, plugins = image
+    agents = image_home / ".agents"
+    assert sync(image_home, (image_home, plugins)).returncode == 0
+    assert (agents / "plugins" / "audit" / ".claude-plugin" / "plugin.json").is_file()
+    assert (agents / ".omicsbase-image").read_text().split() == ["plugins/audit"]
+
+    assert sync(image_home, (image_home, plugins), disabled=True).returncode == 0
+    assert not (agents / "plugins" / "audit").exists()
+    assert not (agents / ".omicsbase-image").exists()
+    assert (agents / "skills" / "report-writing" / "SKILL.md").read_text() == "v1"

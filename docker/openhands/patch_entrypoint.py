@@ -71,8 +71,14 @@ def use_agent_venv(script: str) -> str:
 
 def patch(script: str) -> str:
     # Report folders are shared with the engine, which runs as another user in the same group.
+    # Before any service starts, the home's ~/.agents gets the image's plugin folders, or loses
+    # them under OMICSBASE_ADDONS_DISABLED=1; the agent server loads them from there in every
+    # conversation. Roihu runs the same step from reports.sbatch for each report home.
     script = _insert_after(script, "log() { printf '[agent-canvas] %s\\n' \"$*\"; }\n",
-                           "# OmicsBase: report files stay writable for the engine, in the same group.\numask 002\n")
+                           "# OmicsBase: report files stay writable for the engine, in the same group.\numask 002\n"
+                           "# OmicsBase: the image's skills and plugins in ~/.agents, in line with the kill switch.\n"
+                           '/opt/omicsbase/report_home.sh "$HOME" /home/openhands'
+                           ' || log "The add-on folders in $HOME/.agents could not be brought up to date."\n')
     return add_gateway(use_agent_venv(script))
 
 

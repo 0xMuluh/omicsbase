@@ -44,10 +44,14 @@ COPY frontend/ /opt/agent-canvas/frontend/
 COPY gateway/ /opt/agent-canvas/gateway/
 # Skills the system prompt points the agent to (report writing).
 COPY skills/ /opt/omicsbase/skills/
+# Brings ~/.agents in line with the image's skills and plugin folders and OMICSBASE_ADDONS_DISABLED
+# (deployment/roihu/report_home.sh): the entrypoint runs it at every start here, reports.sbatch
+# for each report home on Roihu.
+COPY report_home.sh /opt/omicsbase/report_home.sh
 # Patch upstream's own entrypoint rather than carrying a copy of it.
 COPY patch_entrypoint.py /tmp/patch_entrypoint.py
 RUN python3 /tmp/patch_entrypoint.py /opt/agent-canvas/entrypoint.sh \
-    && chmod +x /opt/agent-canvas/entrypoint.sh && rm /tmp/patch_entrypoint.py
+    && chmod +x /opt/agent-canvas/entrypoint.sh /opt/omicsbase/report_home.sh && rm /tmp/patch_entrypoint.py
 
 # 5. The openhands user (UID 10001), without sudo: the agent's shell runs as this user.
 RUN id -u openhands >/dev/null 2>&1 || useradd -u 10001 -m -s /bin/bash openhands \
