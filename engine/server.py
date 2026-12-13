@@ -19,7 +19,7 @@ from starlette.requests import Request
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
-from engine.kernel import cell_status, session_memory
+from engine.kernel import cell_files, cell_status, session_memory
 from engine.kernel.executor import execute_note_cell
 from engine.kernel.sandbox import confined_command
 from engine.kernel.note_kernel import (
@@ -1040,6 +1040,7 @@ app.add_route("/api/projects/{project_id}/status", handle_project_status, method
 # Add-ons' tools and routes, ahead of the catch-all /projects mount.
 addons.register(_ADDONS, addons.EngineContext(
     mcp=mcp, app=app, projects_dir=PROJECTS_DIR, base_url=BASE_URL, internal_secret_check=_internal_caller,
+    confined_command=confined_command, snapshot=cell_files.snapshot, cell_files=cell_files.cell_files,
 ))
 
 # Serve generated plots, tables, and Quarto sites directly to the browser

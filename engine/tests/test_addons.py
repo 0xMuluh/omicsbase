@@ -14,6 +14,8 @@ from starlette.responses import JSONResponse
 from starlette.testclient import TestClient
 
 from engine import addons, note_pods, server
+from engine.kernel import cell_files
+from engine.kernel.sandbox import confined_command
 
 SECRET = "test-secret"
 RUN = "a" * 24
@@ -66,7 +68,9 @@ class AddonTests(unittest.TestCase):
     def context(self, mcp=None, app=None):
         return addons.EngineContext(mcp=mcp or MCPServer(name="test"), app=app or Starlette(),
                                     projects_dir=self.temp.name, base_url=server.BASE_URL,
-                                    internal_secret_check=server._internal_caller)
+                                    internal_secret_check=server._internal_caller,
+                                    confined_command=confined_command, snapshot=cell_files.snapshot,
+                                    cell_files=cell_files.cell_files)
 
     def post(self, **body):
         return self.client.post("/api/execute", json={"code": "1 + 1", "thread_id": "note", **body})
@@ -105,11 +109,13 @@ class AddonTests(unittest.TestCase):
             return JSONResponse({"ok": True})
 
         def register(ctx):
+            contexts.append(ctx)
             ctx.add_executor("python", self.executor("python", files=["data/table.parquet"]))
             ctx.mcp.add_tool(python_help, name="python_help")
             ctx.app.add_route("/api/python/ping", ping, methods=["GET"])
             ctx.add_event_sink(self.sink)
 
+        contexts = []
         broken = SimpleNamespace(register=lambda ctx: 1 / 0)
         python = SimpleNamespace(INSTRUCTIONS="Python cells run with python.", register=register)
         texts = SimpleNamespace(INSTRUCTIONS="Second text.")
@@ -125,6 +131,10 @@ class AddonTests(unittest.TestCase):
         self.assertIn("b-broken", logs.output[0])
         self.assertIn("python_help", [tool.name for tool in asyncio.run(mcp.list_tools())])
         self.assertEqual(TestClient(app).get("/api/python/ping").json(), {"ok": True})
+        # A language's executor confines its process and records its files with the core's own functions.
+        self.assertIs(contexts[0].confined_command, confined_command)
+        self.assertIs(contexts[0].snapshot, cell_files.snapshot)
+        self.assertIs(contexts[0].cell_files, cell_files.cell_files)
 
         response = self.post(language="python", execution_id=RUN, user_id="user-1")
         self.assertEqual(response.status_code, 200)

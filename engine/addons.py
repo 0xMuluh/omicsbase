@@ -31,13 +31,17 @@ delete_hooks: list[Callable[[str], None]] = []
 
 @dataclass(frozen=True)
 class EngineContext:
-    """What an add-on's register(ctx) gets: the MCP server, the app, read-only values and
-    the core's caller check, and the methods that add hooks."""
+    """What an add-on's register(ctx) gets: the MCP server, the app, read-only values, the
+    core's caller check, sandbox launcher and record of the files a cell wrote, and the
+    methods that add hooks."""
     mcp: MCPServer
     app: Starlette
     projects_dir: str
     base_url: str
     internal_secret_check: Callable[[Request], bool]
+    confined_command: Callable[[str, list[str]], tuple[list[str], dict[str, str]]]
+    snapshot: Callable[..., Any]
+    cell_files: Callable[..., dict[str, Any]]
 
     def add_executor(self, language: str, fn: Callable[..., dict[str, Any]]) -> None:
         """Run cells of `language` with fn, called like execute_note_cell and returning the same keys."""
