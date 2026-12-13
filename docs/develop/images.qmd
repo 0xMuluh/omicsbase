@@ -10,7 +10,7 @@ The notes engine is built as three images, each on top of the one before. The Un
 | `omicsbase-life` | `engine/image/life.Dockerfile`, on `omicsbase-base` | Bioconductor's system libraries and setup, MAFFT and IQ-TREE, the life-sciences R packages, `mofapy2`, the knowledge index, and the licence guard. |
 | `omicsbase-engine` | `engine/image/academic.Dockerfile`, on `omicsbase-life` | The R packages whose licence, or the service they use, does not allow commercial use, and their help pages in the knowledge index. |
 
-`omicsbase-life` holds no file of the restricted packages in any of its layers. An image built from it for commercial use starts clean.
+`omicsbase-life` holds no file of the restricted packages in any of its layers. The Reports image (`docker/openhands/Dockerfile`) is built from `omicsbase-engine` by default and holds them. [Build an image for commercial use](#commercial) builds both on `omicsbase-life`.
 
 ## The package lists {#lists}
 
@@ -62,6 +62,22 @@ docker build -f engine/image/academic.Dockerfile --build-arg LIFE_IMAGE=omicsbas
 ```
 
 The engine folder is the build context for all three. The GitHub API can refuse the GitHub installs from a shared address; with a token in `GITHUB_PAT`, add `--secret id=github_pat,env=GITHUB_PAT` to the life and academic builds.
+
+## Build an image for commercial use {#commercial}
+
+Each release publishes `ghcr.io/0xmuluh/omicsbase-life` with the same version as `omicsbase-engine`. Build your engine image on it, pinned by digest:
+
+```dockerfile
+FROM ghcr.io/0xmuluh/omicsbase-life:<version>@sha256:<digest>
+```
+
+The licence guard stays on in your image, so its own installs cannot add a restricted package. To build a Reports image on your engine image:
+
+```bash
+python3 scripts/build_openhands.py --base-image <your engine image> --tag <your Reports image>
+```
+
+Some data the packages in `omicsbase-life` use come under their provider's terms. The KEGG functions of clusterProfiler call `rest.kegg.jp`, which KEGG offers for academic use only, so a commercial deployment blocks egress to it or holds a KEGG licence. The terms of the MSigDB gene sets in msigdbr, and of the ExperimentHub and AnnotationHub resources notes download, are for the deployer to check.
 
 ## Run as a random user {#random-user}
 
