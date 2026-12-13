@@ -174,6 +174,15 @@ def test_plugin_folders_are_sent_by_name(load, tmp_path, monkeypatch):
     ]
 
 
+def test_a_plugin_that_does_not_load_is_logged_and_left_out(load, tmp_path, monkeypatch, caplog):
+    add_plugin(tmp_path, "a-pack", ".claude-plugin")
+    add_plugin(tmp_path, "broken", ".claude-plugin")
+    (tmp_path / "plugins" / "broken" / ".claude-plugin" / "plugin.json").write_text("{")
+    sent = start_conversation(load, tmp_path, monkeypatch)
+    assert sent["plugins"] == [{"source": str(tmp_path / "plugins" / "a-pack")}]
+    assert "Plugin broken does not load" in caplog.text
+
+
 def test_addons_disabled_sends_no_plugins(load, tmp_path, monkeypatch):
     add_plugin(tmp_path, "a-pack", ".claude-plugin")
     monkeypatch.setenv("OMICSBASE_ADDONS_DISABLED", "1")

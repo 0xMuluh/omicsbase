@@ -9,6 +9,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request, Header
 from fastapi.responses import JSONResponse
 import httpx
+from openhands.sdk.plugin import Plugin
 from openhands.sdk.settings.acp_providers import get_acp_provider
 
 from gateway.core import (
@@ -472,14 +473,22 @@ def _plugin_sources() -> list[dict]:
     openhands-agent-server 1.68.0 StartConversationRequest comes from openhands-sdk
     (openhands/agent_server/models.py:14-20), which declares the field in
     openhands/sdk/conversation/request.py:369 and PluginSource.source in
-    openhands/sdk/plugin/types.py:35."""
+    openhands/sdk/plugin/types.py:35. The agent server refuses to run a conversation whose
+    attached plugin does not load (openhands/sdk/conversation/impl/local_conversation.py:1433-1436),
+    so a folder that Plugin.load rejects is logged and left out."""
     if ADDONS_DISABLED or not PLUGINS_DIR.is_dir():
         return []
-    return [
-        {"source": str(folder)}
-        for folder in sorted(PLUGINS_DIR.iterdir())
-        if (folder / ".claude-plugin" / "plugin.json").is_file() or (folder / ".plugin" / "plugin.json").is_file()
-    ]
+    sources = []
+    for folder in sorted(PLUGINS_DIR.iterdir()):
+        if not ((folder / ".claude-plugin" / "plugin.json").is_file() or (folder / ".plugin" / "plugin.json").is_file()):
+            continue
+        try:
+            Plugin.load(folder)
+        except Exception as exc:
+            logger.warning(f"Plugin {folder.name} does not load; the conversation starts without it: {exc}")
+            continue
+        sources.append({"source": str(folder)})
+    return sources
 
 
 @router.post("/api/omicsbase/conversations")
