@@ -28,9 +28,10 @@ export APPTAINERENV_OMICSBASE_ADDONS_DISABLED=${OMICSBASE_ADDONS_DISABLED:-}
 # One report per session: its own folder only, and a home of its own so that sessions running
 # at the same time never share OpenHands settings, history or databases. A new report home
 # starts with the shared home's settings, saved secrets and tool configuration only: earlier
-# conversations, agent histories and working folders belong to other reports. It also gets
-# what the image keeps in the home it hides: the skills in ~/.agents/skills, and the plugin
-# folders (OMICSBASE_PLUGINS_DIR), which the agent server loads from ~/.agents/plugins.
+# conversations, agent histories and working folders belong to other reports. Unless add-ons
+# are off, it also gets what the image keeps in the home it hides: the skills in
+# ~/.agents/skills, and the plugin folders (OMICSBASE_PLUGINS_DIR), which the agent server
+# loads from ~/.agents/plugins.
 report=${REPORTS_REPORT:-}
 home=$state/home
 mounts=(--bind "$state/projects:/projects")
@@ -51,18 +52,29 @@ if [ -n "$report" ]; then
         cp -a "$state/home/$keep" "$home.new/$keep"
       fi
     done
-    apptainer exec --cleanenv --no-mount home,cwd --bind "$home.new:/mnt" "$image" sh -c '
-      if [ -d /home/openhands/.agents/skills ]; then mkdir -p /mnt/.agents && cp -a /home/openhands/.agents/skills /mnt/.agents/; fi
-      [ "$OMICSBASE_ADDONS_DISABLED" = 1 ] && exit
-      for p in "${OMICSBASE_PLUGINS_DIR:-/opt/omicsbase/plugins}"/*/; do
-        if [ -f "$p.claude-plugin/plugin.json" ] || [ -f "$p.plugin/plugin.json" ]; then
-          mkdir -p /mnt/.agents/plugins && cp -a "$p" /mnt/.agents/plugins/
-        fi
-      done'
+    if [ "${OMICSBASE_ADDONS_DISABLED:-}" != 1 ]; then
+      apptainer exec --cleanenv --no-mount home,cwd --bind "$home.new:/mnt" "$image" sh -c '
+        if [ -d /home/openhands/.agents/skills ]; then mkdir -p /mnt/.agents && cp -a /home/openhands/.agents/skills /mnt/.agents/; fi
+        for p in "${OMICSBASE_PLUGINS_DIR:-/opt/omicsbase/plugins}"/*/; do
+          if [ -f "$p.claude-plugin/plugin.json" ] || [ -f "$p.plugin/plugin.json" ]; then
+            mkdir -p /mnt/.agents/plugins && cp -a "$p" /mnt/.agents/plugins/
+          fi
+        done'
+    fi
     mv "$home.new" "$home"
   fi
   mounts=(--bind "$state/projects/$report:/projects/$report")
   export APPTAINERENV_OMICSBASE_REPORT=$report
+fi
+# The agent server loads ~/.agents/plugins and ~/.agents/skills in every conversation
+# (openhands-sdk 1.68.0, openhands/sdk/plugin/discovery.py:32-35 and
+# openhands/sdk/skills/skill.py:955-956). With add-ons off, an empty folder covers what an
+# earlier job copied there.
+if [ "${OMICSBASE_ADDONS_DISABLED:-}" = 1 ]; then
+  mkdir -p "$state/empty"
+  for d in plugins skills; do
+    [ -d "$home/.agents/$d" ] && mounts+=(--bind "$state/empty:/home/openhands/.agents/$d:ro")
+  done
 fi
 
 freeport() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
