@@ -1,7 +1,7 @@
 **/__pycache__
 **/*.pyc
 **/*.db
-# The Bioconductor knowledge index ships with the image (search_bioc_books).
+# The knowledge index ships with the life and academic images (search_bioc_books).
 !knowledge/knowledge.db
 **/*.db-*
 **/*.sqlite*

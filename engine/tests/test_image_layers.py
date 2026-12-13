@@ -1,0 +1,71 @@
+"""The R package lists of the image layers (engine/image/r-package-list.R) and what the image
+under test holds of them: omicsbase-base, omicsbase-life or omicsbase-engine. Runs in the
+images, where R is installed."""
+import json
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+PACKAGE_LIST = Path(__file__).resolve().parents[1] / "image" / "r-package-list.R"
+LAYERS = ["base", "life", "academic"]
+
+
+def rscript(code):
+    return subprocess.run(["Rscript", "-e", code], capture_output=True, text=True, check=True).stdout
+
+
+def names(stages):
+    """Package names of one layer; GitHub entries are owner/name."""
+    return [package.split("/")[-1] for packages in stages.values() for package in packages]
+
+
+@unittest.skipUnless(shutil.which("Rscript"), "needs R")
+class ImageLayerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        found = json.loads(rscript(
+            f'source("{PACKAGE_LIST}"); cat(jsonlite::toJSON(list('
+            'layers = r_packages, restricted = licence_restricted, etc = R.home("etc"), '
+            'installed = rownames(installed.packages()))))'))
+        cls.layers = {layer: names(stages) for layer, stages in found["layers"].items()}
+        cls.restricted = set(found["restricted"])
+        cls.installed = set(found["installed"])
+        guarded = (Path(found["etc"][0]) / "omicsbase-restricted-packages").exists()
+        cls.layer = "academic" if "Banksy" in cls.installed else "life" if guarded else "base"
+
+    def test_layers_in_order(self):
+        self.assertEqual(list(self.layers), LAYERS)
+
+    def test_every_package_is_listed_once(self):
+        listed = [name for layer in LAYERS for name in self.layers[layer]]
+        self.assertEqual(sorted({n for n in listed if listed.count(n) > 1}), [])
+
+    def test_restricted_packages_are_listed_in_the_academic_layer_only(self):
+        self.assertEqual(self.restricted & set(self.layers["base"] + self.layers["life"]), set())
+        self.assertLessEqual(set(self.layers["academic"]), self.restricted)
+
+    def test_image_holds_its_layers_and_nothing_above(self):
+        below = LAYERS[:LAYERS.index(self.layer) + 1]
+        wanted = {name for layer in below for name in self.layers[layer]}
+        self.assertEqual(sorted(wanted - self.installed), [], f"missing from the {self.layer} image")
+        above = {name for layer in LAYERS[len(below):] for name in self.layers[layer]}
+        self.assertEqual(sorted(above & self.installed), [], f"in the {self.layer} image")
+
+    def test_restricted_packages_only_in_the_academic_image(self):
+        if self.layer == "academic":
+            self.assertEqual(sorted(self.restricted - self.installed), [])
+            # The licence guard is off there: the restricted packages load.
+            self.assertEqual(rscript('cat(requireNamespace("Banksy", quietly = TRUE))'), "TRUE")
+        else:
+            self.assertEqual(sorted(self.restricted & self.installed), [])
+
+    def test_base_has_no_bioconductor(self):
+        if self.layer != "base":
+            self.skipTest("Bioconductor is in the life image")
+        self.assertNotIn("BiocGenerics", self.installed)
+        self.assertNotIn("BiocManager", self.installed)
+
+
+if __name__ == "__main__":
+    unittest.main()

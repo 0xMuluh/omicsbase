@@ -1,5 +1,12 @@
-cran_packages <- c(
-  "adegenet",
+# The R packages of the engine images, one layer each (docs/develop/images.qmd). This file
+# is the only list: r-packages.R installs from it and the image tests read it.
+#
+# base      general data tools for any field (omicsbase-base)
+# life      life sciences, on top of base (omicsbase-life)
+# academic  packages whose licence does not allow commercial use, on top of life; with the
+#           layers below it this is omicsbase-engine, the image the UTU service runs
+
+base_cran_packages <- c(
   "AER",
   "broom",
   "broom.mixed",
@@ -27,16 +34,12 @@ cran_packages <- c(
   "ggVennDiagram",
   "glmmTMB",
   "glmnet",
-  "glmpca",
   "glue",
   "gridExtra",
   "gt",
   "gtsummary",
-  "harmony",
   "haven",
   "htmltools",
-  "immunarch",
-  "ips",
   "janitor",
   "jsonlite",
   "kableExtra",
@@ -46,7 +49,6 @@ cran_packages <- c(
   "logistf",
   "matrixStats",
   "metafor",
-  "MicrobiomeStat",
   "missForest",
   # caret no longer brings it (7.1.0 moved to yardstick); kept for notes that use it.
   "ModelMetrics",
@@ -58,9 +60,7 @@ cran_packages <- c(
   "pander",
   "parameters",
   "patchwork",
-  "pcadapt",
   "permute",
-  "phangorn",
   "pheatmap",
   "plotly",
   "pls",
@@ -71,20 +71,14 @@ cran_packages <- c(
   "readr",
   "readxl",
   "remotes",
-  "rentrez",
   "reshape2",
   "Rfast",
   "rlang",
   "rmarkdown",
   "RSQLite",
   "scales",
-  "Seurat",
-  "SeuratObject",
-  "sf",
   "shadowtext",
   "sjPlot",
-  "spatstat",
-  "spdep",
   "stringdist",
   "stringr",
   "survminer",
@@ -94,12 +88,29 @@ cran_packages <- c(
   "tidyverse",
   "TMB",
   "UpSetR",
-  "vegan",
   "vioplot",
   "yaml"
 )
 
-bioc_packages <- c(
+life_cran_packages <- c(
+  "adegenet",
+  "glmpca",
+  "harmony",
+  "immunarch",
+  "ips",
+  "MicrobiomeStat",
+  "pcadapt",
+  "phangorn",
+  "rentrez",
+  "Seurat",
+  "SeuratObject",
+  "sf",
+  "spatstat",
+  "spdep",
+  "vegan"
+)
+
+life_bioc_packages <- c(
   # Core Containers & Utilities
   "Biostrings",
   "ComplexHeatmap",
@@ -169,13 +180,11 @@ bioc_packages <- c(
 
   # Spatial Transcriptomics (OSTA)
   "AUCell",
-  "Banksy",
   "BayesSpace",
   "EBImage",
   "ggspavis",
   "hoodscanR",
   "imcdatasets",
-  "imcRtools",
   "nnSVG",
   "Voyager",
   "SFEData",
@@ -303,14 +312,36 @@ bioc_packages <- c(
   "MSnbase"
 )
 
-# Installed from GitHub after CRAN/Bioc passes
-github_packages <- c(
+# Installed from GitHub after the CRAN and Bioconductor stages.
+life_github_packages <- c(
   "stefpeschel/NetCoMi",
   "zdk123/SpiecEasi",
   "GraceYoon/SPRING",
   "RforMassSpectrometry/MsIO",
-  "RforMassSpectrometry/RuSirius",
   "himelmallick/IntegratedLearner",
   # Not in the Bioconductor 3.24 repository: it installs there but fails R CMD check.
   "saezlab/decoupleR"
+)
+
+academic_bioc_packages <- c(
+  # Academic use only ("file LICENSE" at Bioconductor 3.24).
+  "Banksy",
+  # GPL-3 itself, but it imports RTriangle (CC BY-NC-SA 4.0).
+  "imcRtools"
+)
+
+academic_github_packages <- c(
+  # Apache-2.0, but it drives SIRIUS, whose terms bar commercial use, through RSirius.
+  "RforMassSpectrometry/RuSirius"
+)
+
+# The packages the academic layer brings in whose licence or purpose bars commercial use.
+# The life image refuses to install or load them (licence-guard.R), and its knowledge
+# index leaves out their help pages. No package of the base or life lists may need one.
+licence_restricted <- c("Banksy", "imcRtools", "RTriangle", "RuSirius", "RSirius")
+
+r_packages <- list(
+  base = list(cran = base_cran_packages),
+  life = list(cran = life_cran_packages, bioc = life_bioc_packages, github = life_github_packages),
+  academic = list(bioc = academic_bioc_packages, github = academic_github_packages)
 )
