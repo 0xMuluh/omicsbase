@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REFUSED = "the licence does not allow commercial use"
+REFUSED = "this image leaves out packages whose licence, or the service they use, does not allow commercial use"
 
 
 def rscript(code, **env):

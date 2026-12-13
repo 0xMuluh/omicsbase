@@ -1,7 +1,7 @@
 # OmicsBase licence guard (engine/image/licence-guard.R), added by life.Dockerfile to R's
 # system profile, which every R process runs, with --vanilla too. The packages named in
-# omicsbase-restricted-packages, in R's etc folder, have licences that do not allow
-# commercial use. R refuses to install them with install.packages, which
+# omicsbase-restricted-packages, in R's etc folder, have a licence, or use a service, that
+# does not allow commercial use. R refuses to install them with install.packages, which
 # BiocManager::install and remotes also use, and to load them, however they were
 # installed. The academic image deletes that list, which turns the guard off.
 local(envir = new.env(parent = baseenv()), {
@@ -9,10 +9,8 @@ local(envir = new.env(parent = baseenv()), {
   restricted <- if (file.exists(restricted_file)) readLines(restricted_file) else character()
 
   refuse <- function(packages) {
-    stop(paste(packages, collapse = ", "), ": the licence does not allow commercial use, ",
-         "so this image does not include ", if (length(packages) == 1L) "it" else "them",
-         " and cannot install or load ", if (length(packages) == 1L) "it" else "them",
-         ".", call. = FALSE)
+    stop(paste(packages, collapse = ", "), ": this image leaves out packages whose licence, ",
+         "or the service they use, does not allow commercial use.", call. = FALSE)
   }
 
   # A package name, a source folder or a package file such as Banksy_1.10.0.tar.gz.

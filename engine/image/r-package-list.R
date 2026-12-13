@@ -3,8 +3,9 @@
 #
 # base      general data tools for any field (omicsbase-base)
 # life      life sciences, on top of base (omicsbase-life)
-# academic  packages whose licence does not allow commercial use, on top of life; with the
-#           layers below it this is omicsbase-engine, the image the UTU service runs
+# academic  packages whose licence, or the service they use, does not allow commercial use,
+#           on top of life; with the layers below it this is omicsbase-engine, the image
+#           the UTU service runs
 
 base_cran_packages <- c(
   "AER",
@@ -335,8 +336,9 @@ academic_github_packages <- c(
   "RforMassSpectrometry/RuSirius"
 )
 
-# The packages the academic layer brings in whose licence or purpose bars commercial use.
-# The life image refuses to install or load them (licence-guard.R), and its knowledge
+# The academic packages and the ones they bring in whose licence, or the service they use,
+# does not allow commercial use (RTriangle: CC BY-NC-SA 4.0; RSirius drives SIRIUS). The
+# life image refuses to install or load them (licence-guard.R), and its knowledge
 # index leaves out their help pages. No package of the base or life lists may need one.
 licence_restricted <- c("Banksy", "imcRtools", "RTriangle", "RuSirius", "RSirius")
 
