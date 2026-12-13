@@ -36,9 +36,10 @@ The notes engine is built as three images, each on top of the one before. The Un
 The life image adds `engine/image/licence-guard.R` to R's system profile (`library/base/R/Rprofile` in R's home) and writes the names in `licence_restricted` to `omicsbase-restricted-packages` in R's `etc` folder. R runs the system profile at every start, with `--vanilla` too, which is how notes start R. Every R process in the image then:
 
 - refuses `install.packages` for those packages, by name, package file or source folder; `BiocManager::install` and `remotes` install through it;
+- leaves them out of what every repository offers, so an install never fetches one as a dependency of another package;
 - refuses to load them, however they reached a library, so `library()`, `requireNamespace()` and `pkg::fn` fail with the same message.
 
-The message names the package and says the image leaves it out because its licence, or the service it uses, does not allow commercial use. The guard applies in notes, in Reports and while the life image is built, so a life-sciences package that needs a restricted one fails the build.
+The message names the package and says the image leaves it out because its licence, or the service it uses, does not allow commercial use. The guard applies in every image built from the life image, and while the life image is built, so a life-sciences package that needs a restricted one fails the build.
 
 The academic image deletes `omicsbase-restricted-packages` before it installs its packages, which turns the guard off. `engine/tests/test_licence_guard.py` runs in the life image and installs small local packages with the restricted names through each route.
 

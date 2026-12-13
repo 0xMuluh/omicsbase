@@ -1,11 +1,12 @@
 """The licence guard of the life-sciences image (engine/image/licence-guard.R): R refuses to
-install or load the packages of licence_restricted, and installs and loads any other.
-Runs in omicsbase-life; the base and academic images have no list, so it skips there.
-Every install here is from a local folder into a temporary library, so nothing is
-downloaded."""
+install or load the packages of licence_restricted, or fetch one as a dependency, and
+installs and loads any other. Runs in omicsbase-life; the base and academic images have no
+list, so it skips there. Every install here is from a local folder or repository into a
+temporary library, so nothing is downloaded."""
 import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,16 +20,30 @@ def rscript(code, **env):
     return result.stdout + result.stderr
 
 
-def fake_package(root, name):
-    """A source package folder with one function, hello()."""
+def fake_package(root, name, imports=None, code=True):
+    """A source package folder with one function, hello(), or with no R code."""
     folder = root / name
-    (folder / "R").mkdir(parents=True)
+    folder.mkdir(parents=True)
     (folder / "DESCRIPTION").write_text(
         f"Package: {name}\nVersion: 0.0.1\nTitle: Guard Test\nDescription: Guard test.\n"
-        "License: MIT\nAuthor: OmicsBase\nMaintainer: OmicsBase <noreply@example.org>\n")
-    (folder / "NAMESPACE").write_text("export(hello)\n")
-    (folder / "R" / "hello.R").write_text("hello <- function() 'hello from the package'\n")
+        "License: MIT\nAuthor: OmicsBase\nMaintainer: OmicsBase <noreply@example.org>\n"
+        + (f"Imports: {imports}\n" if imports else ""))
+    (folder / "NAMESPACE").write_text("export(hello)\n" if code else "")
+    if code:
+        (folder / "R").mkdir()
+        (folder / "R" / "hello.R").write_text("hello <- function() 'hello from the package'\n")
     return folder
+
+
+def local_repository(root, *folders):
+    """A repository in root/repository that offers the source packages `folders`; its URL."""
+    contrib = root / "repository" / "src" / "contrib"
+    contrib.mkdir(parents=True)
+    for folder in folders:
+        with tarfile.open(contrib / f"{folder.name}_0.0.1.tar.gz", "w:gz") as archive:
+            archive.add(folder, arcname=folder.name)
+    subprocess.run(["Rscript", "-e", f'tools::write_PACKAGES("{contrib}", type = "source")'], check=True)
+    return (root / "repository").as_uri()
 
 
 def caught(expression):
@@ -77,6 +92,18 @@ class LicenceGuardTests(unittest.TestCase):
                              'dependencies = FALSE, upgrade = "never", quiet = TRUE)'))
         self.assertIn(f"RuSirius: {REFUSED}", out)
         self.assertEqual(os.listdir(self.lib), [])
+
+    def test_restricted_dependency_is_not_fetched(self):
+        # Binary installs, as from Posit Package Manager, load nothing while they install. With
+        # --no-test-load, a source package without R code installs the same way, so without
+        # the guard RTriangle would be fetched and unpacked as a dependency.
+        repository = local_repository(
+            self.root, fake_package(self.root, "RTriangle", code=False),
+            fake_package(self.root, "omicsbaseGuardDependent", imports="RTriangle", code=False))
+        out = rscript(f'install.packages("omicsbaseGuardDependent", lib = "{self.lib}", repos = "{repository}", '
+                      'type = "source", INSTALL_opts = "--no-test-load")')
+        self.assertRegex(out, r"dependency .RTriangle. is not available")
+        self.assertNotIn("RTriangle", os.listdir(self.lib))
 
     def test_package_in_the_library_does_not_load(self):
         # An installed package named Banksy, as an installer the guard does not see would leave
