@@ -32,6 +32,7 @@ jobs:
     outputs:
       image: ${{ steps.push.outputs.image }}
     env:
+      IMAGE: omicsbase-librechat:ci
       REGISTRY_IMAGE: ghcr.io/0xmuluh/omicsbase-librechat
     steps:
       # The image and its build stages need more room than the runner has free by default.
@@ -43,11 +44,14 @@ jobs:
       - name: LibreChat submodule
         run: git submodule update --init --depth 1 librechat
       - name: Build
-        run: python3 scripts/build_librechat.py --tag "$REGISTRY_IMAGE:$VERSION"
+        run: python3 scripts/build_librechat.py --tag "$IMAGE"
+      # The label links the package to this repository, as for the engine.
       - name: Push
         id: push
         run: |
           echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          printf 'FROM %s\nLABEL org.opencontainers.image.source=https://github.com/0xMuluh/omicsbase org.opencontainers.image.licenses=MIT org.opencontainers.image.version=%s org.opencontainers.image.description="OmicsBase LibreChat"\n' \
+            "$IMAGE" "$VERSION" | docker build -t "$REGISTRY_IMAGE:$VERSION" -
           docker push "$REGISTRY_IMAGE:$VERSION"
           digest=$(docker buildx imagetools inspect "$REGISTRY_IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
           echo "image=$REGISTRY_IMAGE:$VERSION@$digest" >> "$GITHUB_OUTPUT"
