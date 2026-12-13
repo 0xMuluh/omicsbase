@@ -84,3 +84,5 @@ Some data the packages in `omicsbase-life` use come under their provider's terms
 ## Run as a random user {#random-user}
 
 Kubernetes platforms such as LUMI-K start the container as a random user in group 0. In the base image, `/app/projects` and `/app/home` belong to group 0 and are group-writable, so every image runs there unchanged. The deployment sets `HOME` and the cache folders (`deployment/lumi-k/engine.yaml`).
+
+The images start as root unless the deployment names a user, so images built on them can install software without switching users. Every deployment of the engine should name one. The Compose files of the local install and of the engine server run it as your own user, without capabilities. A Kubernetes deployment on a platform that does not assign users sets `runAsNonRoot` and `runAsUser` in its pod's `securityContext`.
