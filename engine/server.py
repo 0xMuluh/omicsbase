@@ -866,7 +866,8 @@ async def handle_put_data_file(request: Request):
     size = target.stat().st_size
     if stored:
         # The upload request names no user.
-        addons.emit("note.upload", thread_id=thread_id, user_id=None, path=f"data/{filename}", bytes=size)
+        await asyncio.to_thread(addons.emit, "note.upload", thread_id=thread_id, user_id=None,
+                                path=f"data/{filename}", bytes=size)
     return JSONResponse({"success": True, "workspacePath": f"data/{filename}", "bytes": size})
 
 
@@ -906,7 +907,7 @@ async def handle_copy_note(request: Request):
         ignore=_SESSION_RUNTIME_FILES if include_data else _without_data(source),
         symlinks=True, dirs_exist_ok=True,
     )
-    addons.emit("note.copy", source_thread_id=source_id, thread_id=target_id)
+    await asyncio.to_thread(addons.emit, "note.copy", source_thread_id=source_id, thread_id=target_id)
     return JSONResponse({"success": True, "copied": True})
 
 
@@ -930,7 +931,7 @@ async def handle_delete_note(request: Request):
     deleted = await _remove_folder(Path(PROJECTS_DIR) / thread_id)
     if deleted:
         await asyncio.to_thread(addons.run_hooks, addons.delete_hooks, thread_id)
-        addons.emit("note.delete", thread_id=thread_id)
+        await asyncio.to_thread(addons.emit, "note.delete", thread_id=thread_id)
     return JSONResponse({"success": True, "deleted": deleted})
 
 
