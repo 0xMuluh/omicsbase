@@ -1,4 +1,4 @@
-"""Add-on hooks of the OmicsBase gateway: prompt blocks, agent plugins and routers."""
+"""Add-on hooks of the OmicsBase gateway: prompt blocks and routers."""
 import importlib
 import importlib.metadata
 import json
@@ -152,41 +152,14 @@ def start_conversation(load, tmp_path, monkeypatch):
     return sent
 
 
-def add_plugin(tmp_path, name, manifest_dir):
-    (tmp_path / "plugins" / name / manifest_dir).mkdir(parents=True)
-    (tmp_path / "plugins" / name / manifest_dir / "plugin.json").write_text(json.dumps({"name": name}))
-
-
-def test_without_plugins_the_payload_has_no_plugins_key(load, tmp_path, monkeypatch):
+def test_plugin_folders_never_go_into_the_payload(load, tmp_path, monkeypatch):
+    """Plugins load as ambient plugins from ~/.agents/plugins (report_home.sh); sent with a
+    conversation they would be stored with it and outlive the kill switch."""
+    (tmp_path / "plugins" / "a-pack" / ".claude-plugin").mkdir(parents=True)
+    (tmp_path / "plugins" / "a-pack" / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "a-pack"}))
     sent = start_conversation(load, tmp_path, monkeypatch)
     assert sent["workspace"]["working_dir"] == str(tmp_path / "projects" / REPORT)
     assert "plugins" not in sent
-
-
-def test_plugin_folders_are_sent_by_name(load, tmp_path, monkeypatch):
-    add_plugin(tmp_path, "b-pack", ".plugin")
-    add_plugin(tmp_path, "a-pack", ".claude-plugin")
-    (tmp_path / "plugins" / "not-a-plugin").mkdir()
-    sent = start_conversation(load, tmp_path, monkeypatch)
-    assert sent["plugins"] == [
-        {"source": str(tmp_path / "plugins" / "a-pack")},
-        {"source": str(tmp_path / "plugins" / "b-pack")},
-    ]
-
-
-def test_a_plugin_that_does_not_load_is_logged_and_left_out(load, tmp_path, monkeypatch, caplog):
-    add_plugin(tmp_path, "a-pack", ".claude-plugin")
-    add_plugin(tmp_path, "broken", ".claude-plugin")
-    (tmp_path / "plugins" / "broken" / ".claude-plugin" / "plugin.json").write_text("{")
-    sent = start_conversation(load, tmp_path, monkeypatch)
-    assert sent["plugins"] == [{"source": str(tmp_path / "plugins" / "a-pack")}]
-    assert "Plugin broken does not load" in caplog.text
-
-
-def test_addons_disabled_sends_no_plugins(load, tmp_path, monkeypatch):
-    add_plugin(tmp_path, "a-pack", ".claude-plugin")
-    monkeypatch.setenv("OMICSBASE_ADDONS_DISABLED", "1")
-    assert "plugins" not in start_conversation(load, tmp_path, monkeypatch)
 
 
 class AddOn:
