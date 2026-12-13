@@ -52,14 +52,21 @@ if [ -n "$report" ]; then
         cp -a "$state/home/$keep" "$home.new/$keep"
       fi
     done
+    # Each copied folder is listed in ~/.agents/.omicsbase-image; a folder that cannot be
+    # copied is logged and left out, and the report starts without it.
     if [ "${OMICSBASE_ADDONS_DISABLED:-}" != 1 ]; then
       apptainer exec --cleanenv --no-mount home,cwd --bind "$home.new:/mnt" "$image" sh -c '
-        if [ -d /home/openhands/.agents/skills ]; then mkdir -p /mnt/.agents && cp -a /home/openhands/.agents/skills /mnt/.agents/; fi
-        for p in "${OMICSBASE_PLUGINS_DIR:-/opt/omicsbase/plugins}"/*/; do
-          if [ -f "$p.claude-plugin/plugin.json" ] || [ -f "$p.plugin/plugin.json" ]; then
-            mkdir -p /mnt/.agents/plugins && cp -a "$p" /mnt/.agents/plugins/
-          fi
-        done'
+        add() {
+          mkdir -p "/mnt/.agents/$2" && cp -a "$1" "/mnt/.agents/$2/" \
+            && echo "$2/${1##*/}" >> /mnt/.agents/.omicsbase-image \
+            || { echo "Add-on folder $1 could not be copied into the report home; it is left out." >&2
+                 rm -rf "/mnt/.agents/$2/${1##*/}"; }
+        }
+        [ -x /home/openhands ] || echo "The image home /home/openhands cannot be read; the report home gets none of its skills." >&2
+        for s in /home/openhands/.agents/skills/*; do [ -e "$s" ] && add "$s" skills; done
+        for p in "${OMICSBASE_PLUGINS_DIR:-/opt/omicsbase/plugins}"/*; do
+          if [ -f "$p/.claude-plugin/plugin.json" ] || [ -f "$p/.plugin/plugin.json" ]; then add "$p" plugins; fi
+        done' || echo "The image's add-on folders could not be copied into $home; the report starts without them." >&2
     fi
     mv "$home.new" "$home"
   fi
