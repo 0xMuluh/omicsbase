@@ -7,7 +7,8 @@ from pathlib import Path
 
 from engine.knowledge.book_urls import check_anchors, page_url, section_url, source_url
 from engine.knowledge.indexer import (
-    build_index, function_section_rows, index_package_docs, load_package_exports, rendered_files,
+    build_index, function_section_rows, index_package_docs, load_package_exports, remove_package_docs,
+    rendered_files,
 )
 from engine.knowledge.qmd_parser import heading_identifier, iter_qmd_files, pandoc_identifier, parse_qmd
 from engine.knowledge.search import search_bioc_knowledge
@@ -305,6 +306,32 @@ class BuildTests(unittest.TestCase):
         book = search_bioc_knowledge("shannon addAlpha", book="oma", db_path=self.db)["matches"][0]
         self.assertEqual(book["source_url"],
                          "https://github.com/microbiome/OMA/blob/abc123/inst/pages/alpha_diversity.qmd")
+
+    def test_removed_package_help_leaves_no_trace_in_the_file(self):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("CREATE TABLE knowledge_sources (book_slug TEXT PRIMARY KEY, metadata_json TEXT NOT NULL)")
+        docs = Path(self.temp.name) / "package_docs.json"
+        docs.write_text(json.dumps([
+            {"package": name, "version": "1.0.0", "title": name, "license": "file LICENSE", "url": "",
+             "topics": [{"name": f"run{name}", "title": "Run it", "aliases": [], "rd_file": "run.Rd",
+                         "prose": f"{word} " * 200, "code": f"run{name}(x)"}],
+             "vignettes": []}
+            for name, word in (("Banksy", "Quokkaspatial"), ("imcRtools", "Wombatcells"), ("mia", "Zebrafinch"))
+        ]))
+        index_package_docs(docs, self.db)
+        removed = remove_package_docs(self.db, ["Banksy", "imcRtools", "RTriangle"])
+        self.assertGreater(removed, 0)
+        self.assertEqual(self.rows("SELECT DISTINCT book_slug FROM bioc_knowledge WHERE book_slug LIKE 'pkg:%'"),
+                         [("pkg:mia",)])
+        self.assertEqual(self.rows("SELECT book_slug FROM knowledge_sources WHERE book_slug LIKE 'pkg:%'"),
+                         [("pkg:mia",)])
+        self.assertEqual(search_bioc_knowledge("quokkaspatial", db_path=self.db)["matches"], [])
+        self.assertEqual(search_bioc_knowledge("zebrafinch", db_path=self.db)["matches"][0]["book"], "pkg:mia")
+        raw = self.db.read_bytes().lower()
+        self.assertNotIn(b"quokkaspatial", raw)
+        self.assertNotIn(b"wombatcells", raw)
+        self.assertIn(b"zebrafinch", raw)
+        self.assertEqual(remove_package_docs(self.db, ["Banksy"]), 0)
 
     def test_search_works_on_an_index_without_the_side_tables(self):
         with sqlite3.connect(self.db) as conn:
