@@ -202,6 +202,19 @@ class AddonTests(unittest.TestCase):
         self.assertEqual(self.post(user_id="u" * 64).status_code, 200)
         self.assertEqual(len(self.calls["r"]), 1)
 
+    def test_instructions_that_are_not_text_are_logged_and_left_out(self):
+        class Unreadable:
+            @property
+            def INSTRUCTIONS(self):
+                raise RuntimeError("settings missing")
+
+        loaded = [("a-list", SimpleNamespace(INSTRUCTIONS=["x"])), ("b-text", SimpleNamespace(INSTRUCTIONS="Kept.")),
+                  ("c-unreadable", Unreadable()), ("d-none", SimpleNamespace())]
+        with self.assertLogs("engine.addons", "ERROR") as logs:
+            self.assertEqual(addons.instructions(loaded), ["Kept."])
+        self.assertIn("a-list", logs.output[0])
+        self.assertIn("c-unreadable", logs.output[1])
+
     def test_r_executor_cannot_be_replaced(self):
         ctx = self.context()
         with self.assertRaises(ValueError):

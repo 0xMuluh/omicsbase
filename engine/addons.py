@@ -76,8 +76,19 @@ def load() -> list[tuple[str, Any]]:
 
 
 def instructions(loaded: list[tuple[str, Any]]) -> list[str]:
-    """The add-ons' INSTRUCTIONS, in load order."""
-    return [addon.INSTRUCTIONS for _, addon in loaded if getattr(addon, "INSTRUCTIONS", "")]
+    """The add-ons' INSTRUCTIONS, in load order. One that is not text is logged and left out."""
+    texts = []
+    for name, addon in loaded:
+        try:
+            text = getattr(addon, "INSTRUCTIONS", "")
+        except Exception:
+            logger.exception("engine add-on %s: INSTRUCTIONS could not be read", name)
+            continue
+        if not isinstance(text, str):
+            logger.error("engine add-on %s: INSTRUCTIONS is not text", name)
+        elif text:
+            texts.append(text)
+    return texts
 
 
 def register(loaded: list[tuple[str, Any]], ctx: EngineContext) -> None:
