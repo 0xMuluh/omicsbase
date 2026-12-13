@@ -24,6 +24,11 @@ PROJECT_ID = re.compile(r"^[a-f0-9]{24}$")
 # A Roihu session started for one report serves only that report; its folder is the only one
 # mounted. Empty for a session that serves every report.
 SESSION_REPORT = os.environ.get("OMICSBASE_REPORT", "")
+# Add-ons installed in the image: prompt blocks that replace the core's, agent plugins, and
+# routers (entry point group omicsbase.reports). OMICSBASE_ADDONS_DISABLED=1 turns them all off.
+ADDONS_DISABLED = os.environ.get("OMICSBASE_ADDONS_DISABLED") == "1"
+PROMPT_DIR = Path(os.environ.get("OMICSBASE_PROMPT_DIR", "/opt/omicsbase/prompt.d"))
+PLUGINS_DIR = Path(os.environ.get("OMICSBASE_PLUGINS_DIR", "/opt/omicsbase/plugins"))
 
 
 def require_session_report(project_id) -> None:

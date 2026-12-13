@@ -6,13 +6,14 @@ and modular routers for sessions, proxying, Monaco editor, and reports.
 import asyncio
 import hmac
 import os
+from importlib.metadata import entry_points
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from gateway.auth import request_is_authorized
-from gateway.core import ASSETS_DIR, ROIHU, get_session_api_key
+from gateway.core import ADDONS_DISABLED, ASSETS_DIR, ROIHU, get_session_api_key, logger
 from gateway.sessions import router as sessions_router
 from gateway.proxy import router as proxy_router
 from gateway.editor import router as editor_router
@@ -80,3 +81,12 @@ app.include_router(editor_router)
 app.include_router(report_router)
 app.include_router(project_router)
 app.include_router(publish_router)
+
+# Add-on routers: each entry point in the group omicsbase.reports is a register(app), called
+# after the core routes. On Roihu the session-key middleware above guards them too.
+if not ADDONS_DISABLED:
+    for addon in sorted(entry_points(group="omicsbase.reports"), key=lambda ep: ep.name):
+        try:
+            addon.load()(app)
+        except Exception:
+            logger.exception(f"Reports add-on {addon.name} failed to register; continuing without it")
