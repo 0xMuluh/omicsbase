@@ -864,7 +864,7 @@ async def handle_put_data_file(request: Request):
     if target.is_symlink() or not target.is_file():
         return JSONResponse({"success": False, "error": "Invalid attachment target"}, status_code=409)
     size = target.stat().st_size
-    if stored:
+    if stored and addons.sinks:
         # The upload request names no user.
         await asyncio.to_thread(addons.emit, "note.upload", thread_id=thread_id, user_id=None,
                                 path=f"data/{filename}", bytes=size)
@@ -907,7 +907,8 @@ async def handle_copy_note(request: Request):
         ignore=_SESSION_RUNTIME_FILES if include_data else _without_data(source),
         symlinks=True, dirs_exist_ok=True,
     )
-    await asyncio.to_thread(addons.emit, "note.copy", source_thread_id=source_id, thread_id=target_id)
+    if addons.sinks:
+        await asyncio.to_thread(addons.emit, "note.copy", source_thread_id=source_id, thread_id=target_id)
     return JSONResponse({"success": True, "copied": True})
 
 
@@ -929,8 +930,9 @@ async def handle_delete_note(request: Request):
         return JSONResponse({"success": False, "error": "Invalid note id"}, status_code=400)
     await asyncio.to_thread(kill_note_kernel, _note_dir(thread_id))
     deleted = await _remove_folder(Path(PROJECTS_DIR) / thread_id)
-    if deleted:
+    if deleted and addons.delete_hooks:
         await asyncio.to_thread(addons.run_hooks, addons.delete_hooks, thread_id)
+    if deleted and addons.sinks:
         await asyncio.to_thread(addons.emit, "note.delete", thread_id=thread_id)
     return JSONResponse({"success": True, "deleted": deleted})
 

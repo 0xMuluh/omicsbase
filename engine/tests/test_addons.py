@@ -288,6 +288,14 @@ class AddonTests(unittest.TestCase):
         self.assertEqual(deleted, ["dst"])
         self.assertEqual(len(self.events), 2)
 
+    def test_without_add_ons_upload_copy_and_delete_hand_no_add_on_work_to_a_thread(self):
+        (self.root / "src").mkdir()
+        with patch.object(asyncio, "to_thread", wraps=asyncio.to_thread) as to_thread:
+            self.client.put("/api/projects/dst/data/counts.tsv", content=b"a\tb\n", headers={"X-File-Id": "file-1"})
+            self.client.post("/api/projects/dst/copy", json={"source": "src"})
+            self.assertEqual(self.client.delete("/api/projects/dst").json(), {"success": True, "deleted": True})
+        self.assertFalse([call for call in to_thread.call_args_list if call.args[0] in (addons.emit, addons.run_hooks)])
+
     def test_a_stored_upload_is_reported(self):
         addons.sinks.append(self.sink)
 
