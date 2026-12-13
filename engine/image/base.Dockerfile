@@ -74,7 +74,9 @@ ENV PATH=/opt/venv/bin:$PATH \
     RETICULATE_PYTHON=/opt/venv/bin/python
 
 WORKDIR /app
-COPY --exclude=knowledge/knowledge.db . /app/engine
+# The knowledge index and the exported names of the packages come with the life and
+# academic images, each for its own packages.
+COPY --exclude=knowledge/knowledge.db --exclude=knowledge/package_exports.json . /app/engine
 
 # Kubernetes platforms such as LUMI-K start the container as a random user in group 0:
 # the folders the engine writes to belong to group 0 and are group-writable. Their

@@ -2,12 +2,14 @@
 under test holds of them: omicsbase-base, omicsbase-life or omicsbase-engine. Runs in the
 images, where R is installed."""
 import json
+import os
 import shutil
 import subprocess
 import unittest
 from pathlib import Path
 
-PACKAGE_LIST = Path(__file__).resolve().parents[1] / "image" / "r-package-list.R"
+ENGINE = Path(__file__).resolve().parents[1]
+PACKAGE_LIST = ENGINE / "image" / "r-package-list.R"
 LAYERS = ["base", "life", "academic"]
 
 
@@ -59,6 +61,21 @@ class ImageLayerTests(unittest.TestCase):
             self.assertEqual(rscript('cat(requireNamespace("Banksy", quietly = TRUE))'), "TRUE")
         else:
             self.assertEqual(sorted(self.restricted & self.installed), [])
+
+    def test_knowledge_folder_names_restricted_packages_only_in_the_academic_image(self):
+        if os.path.ismount(ENGINE):
+            self.skipTest("the engine folder is mounted from a checkout")
+        knowledge = ENGINE / "knowledge"
+        self.assertFalse((knowledge / "package_docs.json").exists())
+        exports = knowledge / "package_exports.json"
+        if self.layer == "base":
+            self.assertFalse(exports.exists())
+            return
+        exported = set(json.loads(exports.read_text())["packages"])
+        if self.layer == "academic":
+            self.assertLessEqual(self.restricted, exported)
+        else:
+            self.assertEqual(sorted(self.restricted & exported), [])
 
     def test_base_has_no_bioconductor(self):
         if self.layer != "base":

@@ -8,7 +8,7 @@ from pathlib import Path
 from engine.knowledge.book_urls import check_anchors, page_url, section_url, source_url
 from engine.knowledge.indexer import (
     build_index, function_section_rows, index_package_docs, load_package_exports, remove_package_docs,
-    rendered_files,
+    remove_package_exports, rendered_files,
 )
 from engine.knowledge.qmd_parser import heading_identifier, iter_qmd_files, pandoc_identifier, parse_qmd
 from engine.knowledge.search import search_bioc_knowledge
@@ -332,6 +332,14 @@ class BuildTests(unittest.TestCase):
         self.assertNotIn(b"wombatcells", raw)
         self.assertIn(b"zebrafinch", raw)
         self.assertEqual(remove_package_docs(self.db, ["Banksy"]), 0)
+
+    def test_removed_package_exports_are_gone_from_the_file(self):
+        exports = Path(self.temp.name) / "package_exports.json"
+        exports.write_text(json.dumps({"packages": {"Banksy": ["Banksy"], "RTriangle": ["triangulate"],
+                                                    "mia": ["addAlpha"]}}))
+        self.assertEqual(remove_package_exports(exports, ["Banksy", "imcRtools", "RTriangle"]), 2)
+        self.assertEqual(load_package_exports(exports), {"mia": {"addAlpha"}})
+        self.assertNotIn("triangulate", exports.read_text())
 
     def test_search_works_on_an_index_without_the_side_tables(self):
         with sqlite3.connect(self.db) as conn:

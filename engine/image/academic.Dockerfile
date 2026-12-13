@@ -18,5 +18,5 @@ RUN --mount=type=secret,id=github_pat \
     GITHUB_PAT="$(cat /run/secrets/github_pat 2>/dev/null)" \
     Rscript /tmp/r/r-packages.R academic github && rm -rf /tmp/r
 
-# The full knowledge index, with the help pages life.Dockerfile left out.
-COPY knowledge/knowledge.db /app/engine/knowledge/knowledge.db
+# The full knowledge index and exported names, with the packages life.Dockerfile left out.
+COPY knowledge/knowledge.db knowledge/package_exports.json /app/engine/knowledge/

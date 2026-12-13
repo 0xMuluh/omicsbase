@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 # omicsbase-life: omicsbase-base plus Bioconductor and the life-sciences packages of
 # r-package-list.R, and the knowledge index. No layer of it holds a package of
-# licence_restricted or their help pages, and its licence guard (licence-guard.R) refuses
-# to install or load them. Build with the engine folder as the context:
+# licence_restricted, their help pages or their exported names, and its licence guard
+# (licence-guard.R) refuses to install or load them. Build with the engine folder as the
+# context:
 #
 #   docker build -f engine/image/life.Dockerfile --build-arg BASE_IMAGE=omicsbase-base:dev \
 #     -t omicsbase-life:dev engine
@@ -12,14 +13,15 @@
 # scripts/fetch_knowledge_db.py.
 ARG BASE_IMAGE=omicsbase-base:dev
 
-# The knowledge index without the help pages of the restricted packages. Built in its own
-# stage, so the full index never enters a layer of this image.
+# The knowledge index without the help pages of the restricted packages, and the exported
+# names of the packages without theirs. Built in its own stage, so the full files never
+# enter a layer of this image.
 FROM ${BASE_IMAGE} AS knowledge
 COPY image/r-package-list.R /tmp/r-package-list.R
-COPY knowledge/knowledge.db /tmp/knowledge.db
+COPY knowledge/knowledge.db knowledge/package_exports.json /tmp/
 RUN Rscript -e 'source("/tmp/r-package-list.R"); writeLines(licence_restricted, "/tmp/restricted")' \
-  && cd /app && python3 -c 'import sys; from engine.knowledge.indexer import remove_package_docs; print(remove_package_docs(sys.argv[1], sys.argv[2:]), "help chunks removed")' \
-       /tmp/knowledge.db $(cat /tmp/restricted)
+  && cd /app && python3 -c 'import sys; from engine.knowledge.indexer import remove_package_docs, remove_package_exports; print(remove_package_docs("/tmp/knowledge.db", sys.argv[1:]), "help chunks and", remove_package_exports("/tmp/package_exports.json", sys.argv[1:]), "export lists removed")' \
+       $(cat /tmp/restricted)
 
 FROM ${BASE_IMAGE}
 ENV BIOCONDUCTOR_VERSION=3.24 \
@@ -66,5 +68,6 @@ RUN --mount=type=secret,id=github_pat \
 COPY image/requirements-life.txt /tmp/requirements-life.txt
 RUN /opt/venv/bin/pip install -r /tmp/requirements-life.txt && rm /tmp/requirements-life.txt
 
-# The book index for search_bioc_books.
-COPY --from=knowledge /tmp/knowledge.db /app/engine/knowledge/knowledge.db
+# The book index for search_bioc_books, and the exported names that limit its function map
+# when scripts/setup_knowledge.py adds books to it.
+COPY --from=knowledge /tmp/knowledge.db /tmp/package_exports.json /app/engine/knowledge/

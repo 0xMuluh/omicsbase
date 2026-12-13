@@ -9,6 +9,7 @@ from scripts.build_engine import LAYERS, ROOT, build_commands
 
 IMAGE = ROOT / "engine" / "image"
 CONTEXT = ROOT / "engine"
+RESTRICTED = re.compile(rb"banksy|imcrtools|rtriangle|rsirius|rusirius", re.I)
 
 
 def dockerfile(layer):
@@ -61,15 +62,34 @@ class DockerfileTests(unittest.TestCase):
 
     def test_base_and_life_layers_never_receive_the_full_index(self):
         base = instructions(dockerfile("base"))
-        self.assertIn("COPY --exclude=knowledge/knowledge.db . /app/engine", base)
+        self.assertIn("COPY --exclude=knowledge/knowledge.db --exclude=knowledge/package_exports.json . /app/engine",
+                      base)
         life = dockerfile("life")
         stages = re.split(r"^FROM ", life, flags=re.M)[1:]
         self.assertEqual(len(stages), 2)
         self.assertTrue(stages[0].startswith("${BASE_IMAGE} AS knowledge"))
         self.assertIn("remove_package_docs", stages[0])
         final = instructions(stages[1])
-        self.assertIn("COPY --from=knowledge /tmp/knowledge.db /app/engine/knowledge/knowledge.db", final)
+        self.assertIn("remove_package_exports", stages[0])
+        self.assertIn("COPY --from=knowledge /tmp/knowledge.db /tmp/package_exports.json /app/engine/knowledge/",
+                      final)
         self.assertFalse([line for line in final if line.startswith("COPY knowledge/")])
+
+    def test_files_naming_restricted_packages_stay_out_of_the_base(self):
+        ignored = {"knowledge/package_docs.json"}
+        self.assertLessEqual(ignored, set((CONTEXT / ".dockerignore").read_text().splitlines()))
+        copy = next(line for line in instructions(dockerfile("base")) if line.endswith(" . /app/engine"))
+        excluded = {word.split("=", 1)[1] for word in shlex.split(copy) if word.startswith("--exclude=")}
+        # Of the other files the base copies, only the lists of names may name them.
+        naming = set()
+        for path in CONTEXT.rglob("*"):
+            relative = path.relative_to(CONTEXT).as_posix()
+            if (not path.is_file() or relative in ignored | excluded
+                    or {"tests", "__pycache__"} & set(path.relative_to(CONTEXT).parts)):
+                continue
+            if RESTRICTED.search(path.read_bytes()):
+                naming.add(relative)
+        self.assertEqual(naming, {"image/licence-guard.R", "image/r-package-list.R"})
 
     def test_life_installs_the_guard_before_its_packages(self):
         life = instructions(dockerfile("life"))

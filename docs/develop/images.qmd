@@ -44,9 +44,9 @@ The academic image deletes `omicsbase-restricted-packages` before it installs it
 
 ## The knowledge index {#knowledge}
 
-The life image copies `engine/knowledge/knowledge.db` in a separate build stage, deletes the help pages and vignettes of the `licence_restricted` packages, and rebuilds the file so none of their text is left. Only that cleaned file enters the image. The academic image copies the full index over it.
+The life image copies `engine/knowledge/knowledge.db` in a separate build stage, deletes the help pages and vignettes of the `licence_restricted` packages, and rebuilds the file so none of their text is left. It also deletes those packages from `engine/knowledge/package_exports.json`, the exported names that limit the function map when `scripts/setup_knowledge.py` adds books to the index. Only the cleaned files enter the image. The academic image copies the full files over them.
 
-The base image has no knowledge index: every book in it is a life-sciences book.
+The base image has no knowledge index, as every book in it is a life-sciences book. No image holds `engine/knowledge/package_docs.json`, the help pages and vignettes the index is built from.
 
 ## Build the images {#build}
 

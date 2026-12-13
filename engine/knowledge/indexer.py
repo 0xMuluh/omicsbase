@@ -486,6 +486,19 @@ def remove_package_docs(db_path: str | Path, packages: Iterable[str]) -> int:
     return removed
 
 
+def remove_package_exports(exports_path: str | Path, packages: Iterable[str]) -> int:
+    """Delete `packages` from an exports file as extract_package_docs.R wrote it. Returns the
+    number of packages deleted."""
+    exports_file = Path(exports_path)
+    data = json.loads(exports_file.read_text(encoding="utf-8"))
+    drop = set(packages)
+    kept = {name: names for name, names in data["packages"].items() if name not in drop}
+    removed = len(data["packages"]) - len(kept)
+    data["packages"] = kept
+    exports_file.write_text(json.dumps(data), encoding="utf-8")
+    return removed
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         raise SystemExit("Use scripts/setup_knowledge.py to download pinned sources, or pass an explicit source directory here.")
