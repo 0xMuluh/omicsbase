@@ -174,6 +174,19 @@ class AddonTests(unittest.TestCase):
             record = cell_status.read(str(self.root / "note"), execution_id)
             self.assertEqual((record["phase"], record["done"]), ("done", True))
 
+    def test_a_failing_r_cell_still_reports_its_finish(self):
+        def broken(**kwargs):
+            raise OSError("disk full")
+
+        addons.sinks.append(self.sink)
+        with patch.object(server, "execute_note_cell", broken), self.assertRaises(OSError):
+            server._run_cell("1 + 1", "note", 5, RUN, user_id="user-1")
+        cell = {"thread_id": "note", "execution_id": RUN, "language": "r", "user_id": "user-1"}
+        self.assertEqual(self.events, [
+            ("cell.start", cell),
+            ("cell.finish", {**cell, "success": False, "cancelled": False, "files": []}),
+        ])
+
     def test_unknown_language_is_refused(self):
         for language in ("julia", ["python"], 3):
             for wait in (True, False):

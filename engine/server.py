@@ -253,6 +253,7 @@ def _run_cell(code, thread_id, timeout_seconds, execution_id=None, wait=True, la
                     files = [f["path"] for f in result.get("files") or []]
                 except Exception as exc:
                     if language == "r":
+                        addons.emit("cell.finish", **cell, success=False, cancelled=False, files=[])
                         raise
                     # An add-on's executor failed: the cell fails and the run still finishes.
                     logger.exception("%s cell executor %s failed", language, addons.name_of(execute))
