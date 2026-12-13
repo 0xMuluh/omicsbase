@@ -79,16 +79,27 @@ class LicenceGuardTests(unittest.TestCase):
         self.assertEqual(os.listdir(self.lib), [])
 
     def test_package_in_the_library_does_not_load(self):
-        # A package folder named Banksy, as any installer the guard does not see would leave it.
+        # An installed package named Banksy, as an installer the guard does not see would leave
+        # it: the probe, renamed in its folder, its DESCRIPTION, its metadata and its code files.
         probe = fake_package(self.root, "omicsbaseGuardProbe")
         rscript(f'install.packages("{probe}", lib = "{self.lib}", repos = NULL, type = "source")')
-        shutil.copytree(self.lib / "omicsbaseGuardProbe", self.lib / "Banksy")
+        banksy = self.lib / "Banksy"
+        (self.lib / "omicsbaseGuardProbe").rename(banksy)
+        for code in (banksy / "R").glob("omicsbaseGuardProbe*"):
+            code.rename(code.with_name(code.name.replace("omicsbaseGuardProbe", "Banksy")))
+        rscript(f'd <- read.dcf("{banksy}/DESCRIPTION"); d[, "Package"] <- "Banksy"; '
+                f'write.dcf(d, "{banksy}/DESCRIPTION"); '
+                f'm <- readRDS("{banksy}/Meta/package.rds"); m$DESCRIPTION[["Package"]] <- "Banksy"; '
+                f'saveRDS(m, "{banksy}/Meta/package.rds")')
         out = rscript(f'.libPaths(c("{self.lib}", .libPaths())); '
-                      + caught("library(Banksy)") + '; cat("", requireNamespace("Banksy", quietly = TRUE), "")'
-                      + '; cat(tryCatch(Banksy::hello(), error = function(e) "refused"))')
-        self.assertIn(f"Banksy: {REFUSED}", out)
-        self.assertIn(" FALSE ", out)
-        self.assertIn("refused", out)
+                      'cat("found", basename(find.package("Banksy")), "\\n"); '
+                      + caught("library(Banksy)") + '; cat("\\n"); '
+                      'cat("loaded", requireNamespace("Banksy", quietly = FALSE), "\\n"); '
+                      + caught("Banksy::hello()"))
+        self.assertIn("found Banksy", out)
+        # library(), requireNamespace() and :: each print the refusal.
+        self.assertEqual(out.count(f"Banksy: {REFUSED}"), 3, out)
+        self.assertIn("loaded FALSE", out)
         self.assertNotIn("hello from the package", out)
 
     def test_guard_holds_with_vanilla(self):
