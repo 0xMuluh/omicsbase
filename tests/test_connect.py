@@ -60,3 +60,29 @@ def test_an_error_that_may_pass_exits_so_the_container_tries_again(connect, monk
     with pytest.raises(SystemExit) as stopped:
         connect.settings("https://omicsbase.example", "ABCDE-FGHJK", "lab-pc")
     assert "could not reach https://omicsbase.example" in str(stopped.value)
+
+
+class Started(Exception):
+    """Raised in place of exec, which would replace the test process with the agent."""
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_the_home_gets_the_image_plugins_before_the_agent_starts(connect, monkeypatch, capsys, status):
+    """Own-computer starts skip reports.sbatch, so they run report_home.sh themselves; the
+    agent starts even when the step fails."""
+    steps = []
+
+    def run(argv, **kw):
+        steps.append(argv)
+        return connect.subprocess.CompletedProcess(argv, status)
+
+    def execvpe(path, argv, env):
+        steps.append(argv)
+        raise Started
+
+    monkeypatch.setattr(connect.subprocess, "run", run)
+    monkeypatch.setattr(connect.os, "execvpe", execvpe)
+    with pytest.raises(Started):
+        connect.start_agent("job-key", 4000)
+    assert steps == [[connect.REPORT_HOME, str(Path.home()), "/home/openhands"], [connect.ENTRYPOINT]]
+    assert ("could not be brought up to date" in capsys.readouterr().out) == bool(status)
