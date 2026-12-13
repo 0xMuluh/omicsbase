@@ -215,6 +215,20 @@ class AddonTests(unittest.TestCase):
         self.assertIn("a-list", logs.output[0])
         self.assertIn("c-unreadable", logs.output[1])
 
+    def test_a_register_that_cannot_be_read_is_logged_and_the_others_still_register(self):
+        class Unreadable:
+            @property
+            def register(self):
+                raise ImportError("optional dependency missing")
+
+        registered = []
+        loaded = [("a-unreadable", Unreadable()), ("b-plain", SimpleNamespace(register=registered.append))]
+        ctx = self.context()
+        with self.assertLogs("engine.addons", "ERROR") as logs:
+            addons.register(loaded, ctx)
+        self.assertIn("a-unreadable", logs.output[0])
+        self.assertEqual(registered, [ctx])
+
     def test_r_executor_cannot_be_replaced(self):
         ctx = self.context()
         with self.assertRaises(ValueError):

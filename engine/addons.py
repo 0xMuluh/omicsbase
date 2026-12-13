@@ -93,11 +93,12 @@ def instructions(loaded: list[tuple[str, Any]]) -> list[str]:
 
 def register(loaded: list[tuple[str, Any]], ctx: EngineContext) -> None:
     for name, addon in loaded:
-        if hasattr(addon, "register"):
-            try:
-                addon.register(ctx)
-            except Exception:
-                logger.exception("engine add-on %s failed to register", name)
+        try:
+            register = getattr(addon, "register", None)
+            if register:
+                register(ctx)
+        except Exception:
+            logger.exception("engine add-on %s failed to register", name)
 
 
 def name_of(fn) -> str:
