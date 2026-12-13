@@ -3,7 +3,9 @@ under test holds of them: omicsbase-base, omicsbase-life or omicsbase-engine. Ru
 images, where R is installed."""
 import json
 import os
+import re
 import shutil
+import sqlite3
 import subprocess
 import unittest
 from pathlib import Path
@@ -76,6 +78,20 @@ class ImageLayerTests(unittest.TestCase):
             self.assertLessEqual(self.restricted, exported)
         else:
             self.assertEqual(sorted(self.restricted & exported), [])
+
+    def test_life_knowledge_index_has_no_noncommercial_source(self):
+        if self.layer != "life":
+            self.skipTest("the life image's index only")
+        if os.path.ismount(ENGINE):
+            self.skipTest("the engine folder is mounted from a checkout")
+        noncommercial = re.compile(r"\bNC\b|non-?commercial", re.I)
+        with sqlite3.connect(ENGINE / "knowledge" / "knowledge.db") as conn:
+            sources = conn.execute("SELECT book_slug, metadata_json FROM knowledge_sources").fetchall()
+        self.assertTrue(sources)
+        flagged = sorted((slug, item["statement"]) for slug, data in sources
+                         for item in json.loads(data).get("license_statements", [])
+                         if noncommercial.search(item["statement"]))
+        self.assertEqual(flagged, [])
 
     def test_base_has_no_bioconductor(self):
         if self.layer != "base":
