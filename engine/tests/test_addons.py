@@ -14,7 +14,7 @@ from starlette.responses import JSONResponse
 from starlette.testclient import TestClient
 
 from engine import addons, note_pods, server
-from engine.kernel import cell_files
+from engine.kernel import cell_files, cell_status
 from engine.kernel.sandbox import confined_command
 
 SECRET = "test-secret"
@@ -148,6 +148,31 @@ class AddonTests(unittest.TestCase):
         ])
         # R cells still go to R, with the same lock and status record.
         self.assertEqual(self.post(language="r").json(), cell_result("r", ["out.csv"]))
+
+    def test_a_failing_executor_fails_its_cell_and_the_run_still_finishes(self):
+        def broken(**kwargs):
+            raise RuntimeError("python is not installed")
+
+        def pathless(**kwargs):
+            return {**cell_result("julia"), "files": [{"bytes": 1}]}
+
+        addons.executors.update(python=broken, julia=pathless)
+        addons.sinks.append(self.sink)
+        for language, execution_id, error in (("python", RUN, "python is not installed"),
+                                              ("julia", "b" * 24, "'path'")):
+            self.events.clear()
+            with self.assertLogs("engine", "ERROR") as logs:
+                response = self.post(language=language, execution_id=execution_id)
+            self.assertIn(f"{language} cell executor", logs.output[0])
+            self.assertIn("broken" if language == "python" else "pathless", logs.output[0])
+            message = f"Execution failed: {error}"
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"success": False, "error": message, "markdown": f"**{message}**"})
+            self.assertEqual([event for event, _ in self.events], ["cell.start", "cell.finish"])
+            self.assertEqual(self.events[1][1]["files"], [])
+            self.assertFalse(self.events[1][1]["success"])
+            record = cell_status.read(str(self.root / "note"), execution_id)
+            self.assertEqual((record["phase"], record["done"]), ("done", True))
 
     def test_unknown_language_is_refused(self):
         for language in ("julia", ["python"], 3):

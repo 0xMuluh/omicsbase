@@ -89,7 +89,7 @@ def register(loaded: list[tuple[str, Any]], ctx: EngineContext) -> None:
                 logger.exception("engine add-on %s failed to register", name)
 
 
-def _name(fn) -> str:
+def name_of(fn) -> str:
     return f"{getattr(fn, '__module__', '')}.{getattr(fn, '__qualname__', repr(fn))}"
 
 
@@ -99,7 +99,7 @@ def emit(event: str, **fields) -> None:
         try:
             sink(event, fields)
         except Exception:
-            logger.exception("event sink %s failed on %s", _name(sink), event)
+            logger.exception("event sink %s failed on %s", name_of(sink), event)
 
 
 def run_hooks(hooks: list[Callable[..., None]], *args) -> None:
@@ -108,4 +108,4 @@ def run_hooks(hooks: list[Callable[..., None]], *args) -> None:
         try:
             hook(*args)
         except Exception:
-            logger.exception("add-on hook %s failed", _name(hook))
+            logger.exception("add-on hook %s failed", name_of(hook))

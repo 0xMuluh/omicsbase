@@ -244,14 +244,23 @@ def _run_cell(code, thread_id, timeout_seconds, execution_id=None, wait=True, la
                         "user_id": user_id}
                 addons.emit("cell.start", **cell)
                 execute = execute_note_cell if language == "r" else addons.executors[language]
-                result = execute(
-                    projects_dir=PROJECTS_DIR, thread_id=thread_id, code=code, base_url=BASE_URL,
-                    timeout_seconds=timeout_seconds, cancel_check=lambda: os.path.exists(cancel_path),
-                    on_status=report,
-                )
+                try:
+                    result = execute(
+                        projects_dir=PROJECTS_DIR, thread_id=thread_id, code=code, base_url=BASE_URL,
+                        timeout_seconds=timeout_seconds, cancel_check=lambda: os.path.exists(cancel_path),
+                        on_status=report,
+                    )
+                    files = [f["path"] for f in result.get("files") or []]
+                except Exception as exc:
+                    if language == "r":
+                        raise
+                    # An add-on's executor failed: the cell fails and the run still finishes.
+                    logger.exception("%s cell executor %s failed", language, addons.name_of(execute))
+                    message = f"Execution failed: {exc}"
+                    result = {"success": False, "error": message, "markdown": f"**{message}**"}
+                    files = []
                 addons.emit("cell.finish", **cell, success=bool(result.get("success")),
-                            cancelled=bool(result.get("cancelled")),
-                            files=[f["path"] for f in result.get("files") or []])
+                            cancelled=bool(result.get("cancelled")), files=files)
     finally:
         Path(cancel_path).unlink(missing_ok=True)
     report("done", done=True, result=result)
