@@ -61,7 +61,7 @@ To catch problems before you push, preview the site locally; see [Preview these 
 
 ### The engine image check {#engine-ci}
 
-The workflow `.github/workflows/engine-image.yml` runs on every pull request that touches `engine/` or `knowledge/`, and on every release tag, called by the Release workflow. It builds `knowledge.db` from the pinned books in `knowledge/sources.json` and the committed help pages in `engine/knowledge/package_docs.json`, builds the engine image, runs each file in `engine/tests` inside it, and loads a few R packages as a random user in group 0, as on LUMI-K. It also extracts the help pages, vignettes and exports of the image's R packages with `scripts/build_package_knowledge.py` and uploads them as the `package-knowledge` artifact; when the R packages change, commit its two files to `engine/knowledge/`. On a pull request it pushes nothing; on a release tag it pushes the engine image (see [Make a release](#release)). The run takes about 35 minutes.
+The workflow `.github/workflows/engine-image.yml` runs on every pull request that touches `engine/` or `knowledge/`, and on every release tag, called by the Release workflow. It builds `knowledge.db` from the pinned books in `knowledge/sources.json` and the committed help pages in `engine/knowledge/package_docs.json`, builds the three engine images with `scripts/build_engine.py`, runs each file in `engine/tests` inside `omicsbase-engine` and the layer and licence-guard tests inside `omicsbase-life`, and loads a few R packages as a random user in group 0, as on LUMI-K. It also extracts the help pages, vignettes and exports of the image's R packages with `scripts/build_package_knowledge.py` and uploads them as the `package-knowledge` artifact; when the R packages change, commit its two files to `engine/knowledge/`. On a pull request it pushes nothing; on a release tag it pushes the three engine images (see [Make a release](#release)). The run takes about 35 minutes.
 
 ### The root tests check {#root-tests-ci}
 
@@ -71,21 +71,23 @@ The workflow `.github/workflows/root-tests.yml` runs the tests in `tests/` (see 
 
 A release is three things with the same version name, for example `2026.11.22`, or `2026.11.22.2` for a second release that day:
 
-- the images, pushed to `ghcr.io/0xmuluh/omicsbase-engine`, `omicsbase-librechat` and `omicsbase-reports` with that tag and with `latest`;
+- the images, pushed to `ghcr.io/0xmuluh/` with that tag: the engine images `omicsbase-base`, `omicsbase-life` and `omicsbase-engine` ([Engine images](images.qmd)), `omicsbase-librechat`, and `omicsbase-reports` for the local install and as `<version>-roihu` for Roihu and own computers. `latest` moves to `omicsbase-life`, `omicsbase-engine`, `omicsbase-librechat` and the local `omicsbase-reports`;
 - a Git tag on the released commit of `main`;
 - a GitHub release with notes generated from the merged pull requests and the file `images.json`, which names each image with its digest:
 
   ```json
   {
+    "life": "ghcr.io/0xmuluh/omicsbase-life:2026.11.22@sha256:...",
     "engine": "ghcr.io/0xmuluh/omicsbase-engine:2026.11.22@sha256:...",
     "librechat": "ghcr.io/0xmuluh/omicsbase-librechat:2026.11.22@sha256:...",
-    "reports": "ghcr.io/0xmuluh/omicsbase-reports:2026.11.22@sha256:..."
+    "reports": "ghcr.io/0xmuluh/omicsbase-reports:2026.11.22@sha256:...",
+    "reports_roihu": "ghcr.io/0xmuluh/omicsbase-reports:2026.11.22-roihu@sha256:..."
   }
   ```
 
 Pushing the tag makes the images and the GitHub release (`.github/workflows/release.yml`). Local installs take their images by this name: `OMICSBASE_VERSION` in their `.env` is `latest` unless set to a version.
 
-The workflow pushes with the repository's own token, so each package must let the repository write to it. The engine and Reports packages are connected to the repository already. The LibreChat package was first pushed by hand, so before the first tagged release, open its package settings on GitHub once and, under **Manage Actions access**, add `0xMuluh/omicsbase` with the **Write** role. Without it the LibreChat push is refused and no release is made.
+The workflow pushes with the repository's own token, so each package must let the repository write to it. The engine and Reports packages are connected to the repository already, and `omicsbase-base` and `omicsbase-life` are created by the first release that pushes them. The LibreChat package was first pushed by hand, so before the first tagged release, open its package settings on GitHub once and, under **Manage Actions access**, add `0xMuluh/omicsbase` with the **Write** role. Without it the LibreChat push is refused and no release is made.
 
 ### 1. Test the images {#release-build}
 
@@ -116,10 +118,10 @@ The workflow pushes with the repository's own token, so each package must let th
 
 2. The tag starts the Release workflow:
 
-   - the Engine image workflow builds, tests and pushes `ghcr.io/0xmuluh/omicsbase-engine:<version>` ([The engine image check](#engine-ci));
+   - the Engine image workflow builds and tests the three engine images and pushes `omicsbase-base`, `omicsbase-life` and `omicsbase-engine` with `<version>` ([The engine image check](#engine-ci));
    - LibreChat is built from the `librechat` submodule with `scripts/build_librechat.py` and pushed as `ghcr.io/0xmuluh/omicsbase-librechat:<version>`;
-   - Reports is built from the `openhands` submodule with `scripts/build_openhands.py`, on the engine image just pushed (by its digest), and pushed as `ghcr.io/0xmuluh/omicsbase-reports:<version>`;
-   - once all three are pushed, `latest` moves to them and the GitHub release is created with notes generated from the merged pull requests and with `images.json`. If you created the release by hand already, the workflow attaches `images.json` to it.
+   - Reports is built from the `openhands` submodule with `scripts/build_openhands.py`, on the engine image just pushed (by its digest), and pushed as `ghcr.io/0xmuluh/omicsbase-reports:<version>`; the Roihu layer is built on it, checked with `deployment/roihu/check_image.sh` and pushed as `<version>-roihu`;
+   - once all are pushed, `latest` moves to them and the GitHub release is created with notes generated from the merged pull requests and with `images.json`. If you created the release by hand already, the workflow attaches `images.json` to it.
 
    Follow it with `gh run list --workflow release.yml --limit 1`. If a job fails, `latest` stays where it was and no release is created.
 
@@ -148,7 +150,7 @@ The script first rebuilds `docs/changelog.qmd` from the GitHub releases (`script
 
 ### The Reports image for Roihu and own computers {#release-roihu-image}
 
-Roihu jobs and attached computers use a different image, built from `deployment/roihu/Dockerfile`. It is published to `ghcr.io/0xmuluh/omicsbase-reports` under its own tags, such as `v1.41.0-roihu4`. Installs choose it with `ROIHU_IMAGE_TAG`. See [Reports on Roihu](production.qmd#roihu) for how to build and roll it out.
+Roihu jobs and attached computers use a different image, built from `deployment/roihu/Dockerfile`. Each release publishes it as `ghcr.io/0xmuluh/omicsbase-reports:<version>-roihu`; earlier ones have their own tags, such as `v1.41.0-roihu4`. Installs choose it with `ROIHU_IMAGE_TAG`. See [Reports on Roihu](production.qmd#roihu) for how to build and roll it out.
 
 ## Licence {#licence}
 

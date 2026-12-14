@@ -8,9 +8,11 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+LIFE = "ghcr.io/0xmuluh/omicsbase-life:2026.12.13@sha256:" + "e" * 64
 ENGINE = "ghcr.io/0xmuluh/omicsbase-engine:2026.12.13@sha256:" + "a" * 64
 LIBRECHAT = "ghcr.io/0xmuluh/omicsbase-librechat:2026.12.13@sha256:" + "b" * 64
 REPORTS = "ghcr.io/0xmuluh/omicsbase-reports:2026.12.13@sha256:" + "c" * 64
+REPORTS_ROIHU = "ghcr.io/0xmuluh/omicsbase-reports:2026.12.13-roihu@sha256:" + "f" * 64
 
 
 def load(name):
@@ -56,7 +58,9 @@ def test_engine_is_built_once_per_tag():
     engine = load("engine-image.yml")
     assert "push" not in triggers(engine)
     assert triggers(engine)["workflow_call"]["outputs"]["image"]["value"] == "${{ jobs.build.outputs.image }}"
-    assert engine["jobs"]["build"]["outputs"]["image"] == "${{ steps.push.outputs.image }}"
+    assert engine["jobs"]["build"]["outputs"]["image"] == "${{ steps.push.outputs.engine }}"
+    assert triggers(engine)["workflow_call"]["outputs"]["life"]["value"] == "${{ jobs.build.outputs.life }}"
+    assert engine["jobs"]["build"]["outputs"]["life"] == "${{ steps.push.outputs.life }}"
     assert load("release.yml")["jobs"]["engine"]["uses"] == "./.github/workflows/engine-image.yml"
 
 
@@ -65,15 +69,32 @@ def test_reports_builds_on_the_released_engine():
     assert reports["needs"] == "engine"
     assert reports["env"]["ENGINE"] == "${{ needs.engine.outputs.image }}"
     assert '--base-image "$ENGINE"' in step(reports, "Build")["run"]
+    roihu = step(reports, "Build the Roihu layer")["run"]
+    assert '--build-arg BASE_IMAGE="$REGISTRY_IMAGE:$VERSION"' in roihu
+    assert 'check_image.sh "$REGISTRY_IMAGE:$VERSION-roihu" "$ENGINE"' in roihu
 
 
-def test_images_json_names_the_three_images(tmp_path):
+def test_reports_push_outputs_both_images(tmp_path):
+    reports = load("release.yml")["jobs"]["reports"]
+    path = fake(tmp_path, "docker", 'cat >/dev/null\necho "$@" >> "$CALLS"\n'
+                                    'if [ "$1 $2 $3" = "buildx imagetools inspect" ]; then echo "sha256:' + "d" * 64 + '"; fi\n')
+    calls, output = tmp_path / "calls", tmp_path / "output"
+    run_step(step(reports, "Push")["run"], tmp_path, PATH=path, CALLS=str(calls), GITHUB_OUTPUT=str(output),
+             VERSION="2026.12.13", REGISTRY_IMAGE=reports["env"]["REGISTRY_IMAGE"])
+    image = "ghcr.io/0xmuluh/omicsbase-reports"
+    assert output.read_text().splitlines() == [
+        f"image={image}:2026.12.13@sha256:{'d' * 64}", f"roihu={image}:2026.12.13-roihu@sha256:{'d' * 64}"]
+    assert f"push {image}:2026.12.13-roihu" in calls.read_text().splitlines()
+
+
+def test_images_json_names_every_image(tmp_path):
     release = load("release.yml")["jobs"]["release"]
     assert sorted(release["needs"]) == ["engine", "librechat", "reports"]
     run_step(step(release, "images.json")["run"], tmp_path,
-             PATH="/usr/bin:/bin", ENGINE=ENGINE, LIBRECHAT=LIBRECHAT, REPORTS=REPORTS)
+             PATH="/usr/bin:/bin", LIFE=LIFE, ENGINE=ENGINE, LIBRECHAT=LIBRECHAT, REPORTS=REPORTS,
+             REPORTS_ROIHU=REPORTS_ROIHU)
     assert json.loads((tmp_path / "images.json").read_text()) == {
-        "engine": ENGINE, "librechat": LIBRECHAT, "reports": REPORTS}
+        "life": LIFE, "engine": ENGINE, "librechat": LIBRECHAT, "reports": REPORTS, "reports_roihu": REPORTS_ROIHU}
 
 
 def test_librechat_push_outputs_the_labelled_image_with_its_digest(tmp_path):
@@ -103,13 +124,13 @@ def test_latest_moves_to_each_digest(tmp_path):
     calls = tmp_path / "calls"
     run_step(step(load("release.yml")["jobs"]["release"], "Move latest")["run"], tmp_path,
              PATH=path, CALLS=str(calls),
-             ENGINE=ENGINE, LIBRECHAT=LIBRECHAT, REPORTS=REPORTS)
+             LIFE=LIFE, ENGINE=ENGINE, LIBRECHAT=LIBRECHAT, REPORTS=REPORTS)
     lines = calls.read_text().splitlines()
     assert lines[0] == "login ghcr.io -u ci --password-stdin"
     assert lines[1:] == [
         f"buildx imagetools create --tag ghcr.io/0xmuluh/omicsbase-{name}:latest "
         f"ghcr.io/0xmuluh/omicsbase-{name}@sha256:{digit * 64}"
-        for name, digit in [("engine", "a"), ("librechat", "b"), ("reports", "c")]]
+        for name, digit in [("life", "e"), ("engine", "a"), ("librechat", "b"), ("reports", "c")]]
 
 
 @pytest.mark.parametrize("exists, command", [

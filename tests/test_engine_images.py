@@ -41,6 +41,11 @@ class BuildCommandTests(unittest.TestCase):
                          ["omicsbase-base:1", "omicsbase-life:1"])
         self.assertEqual(len(build_commands("default", "1", "base")), 1)
 
+    def test_every_layer_gets_the_secrets(self):
+        for command, _ in build_commands("default", "1", "academic", ["id=github_pat,env=GITHUB_PAT"]):
+            self.assertEqual(command[command.index("--secret") + 1], "id=github_pat,env=GITHUB_PAT")
+        self.assertNotIn("--secret", build_commands("default", "1", "base")[0][0])
+
 
 class DockerfileTests(unittest.TestCase):
     def test_build_arguments_and_their_defaults_match_the_script(self):
