@@ -41,6 +41,7 @@ from pathlib import Path
 HOME = Path.home() / ".omicsbase"
 STATE = HOME / "attach.json"
 ENTRYPOINT = "/opt/agent-canvas/entrypoint.roihu.sh"
+REPORT_HOME = "/opt/omicsbase/report_home.sh"
 MACHINE_PREFIX = "omicsbase-machine:"
 # The tunnel server inside the container; publish it with `docker run -p <port>:8443`.
 SERVE_PORT = 8443
@@ -128,6 +129,11 @@ def start_agent(session_key, port):
     }
     # The OmicsBase gateway; it also stands in for VS Code with OmicsBase's own editor.
     env["OMICSBASE_GATEWAY_PORT"] = env["VSCODE_PORT"] = str(free_port())
+    # The image's plugin folders in ~/.agents, or none under OMICSBASE_ADDONS_DISABLED=1, as at
+    # every start of the image; on Roihu reports.sbatch runs this step for each report home.
+    if subprocess.run([REPORT_HOME, str(Path.home()), "/home/openhands"]).returncode:
+        print(f"OmicsBase Reports: the add-on folders in {Path.home()}/.agents could not be brought up to date.",
+              flush=True)
     os.execvpe(ENTRYPOINT, [ENTRYPOINT], env)
 
 

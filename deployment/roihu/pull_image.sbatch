@@ -4,12 +4,14 @@
 # OmicsBase submits this through FirecREST before a project's first Reports session, with:
 #   REPORTS_TAG       image tag, e.g. v1.41.0-roihu1
 #   REPORTS_IMAGES    the project's image folder; writes omicsbase-reports_<tag>.sif there
+#   OMICSBASE_REPORTS_IMAGE  the image without its tag (default ghcr.io/0xmuluh/omicsbase-reports)
 # Project members share the image; a lock keeps two first launches from building it twice.
 set -euo pipefail
 umask 027
 
 tag=$REPORTS_TAG
 images=$REPORTS_IMAGES
+image=${OMICSBASE_REPORTS_IMAGE:-ghcr.io/0xmuluh/omicsbase-reports}
 sif=$images/omicsbase-reports_$tag.sif
 mkdir -p "$images"
 exec 9> "$images/.pull.lock"
@@ -31,9 +33,9 @@ mkdir -p "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR"
 # Fast path: the finished image, published with each release by .github/workflows/reports-sif.yml.
 # Otherwise convert the Docker image (about 5 minutes and 64 GB of memory).
 pull() {
-  apptainer pull --force "$work/image.sif" "oras://ghcr.io/0xmuluh/omicsbase-reports:$tag-sif" && return
+  apptainer pull --force "$work/image.sif" "oras://$image:$tag-sif" && return
   echo "No published image for $tag; converting the Docker image."
-  apptainer pull --force "$work/image.sif" "docker://ghcr.io/0xmuluh/omicsbase-reports:$tag"
+  apptainer pull --force "$work/image.sif" "docker://$image:$tag"
 }
 
 start=$(date +%s)

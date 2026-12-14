@@ -1,0 +1,47 @@
+#!/bin/sh
+# Keep a report home's add-on folders in line with the running image, at every start.
+# reports.sbatch runs it inside the image with only the report home mounted; in the local
+# install the patched entrypoint runs it for the gateway user's home, which is the image home
+# (docker/openhands/patch_entrypoint.py). Both use /opt/omicsbase/report_home.sh:
+#
+#   report_home.sh <report home> <image home>
+#
+# The folders the last start copied, listed in <report home>/.agents/.omicsbase-image, are
+# removed. Then, unless OMICSBASE_ADDONS_DISABLED=1, the image's ~/.agents/skills and its plugin
+# folders (OMICSBASE_PLUGINS_DIR) are copied in and listed again. The agent server loads both
+# from ~/.agents in every conversation (openhands-sdk 1.68.0, openhands/sdk/plugin/discovery.py:32-35
+# and openhands/sdk/skills/skill.py:955-956). A folder the user already has under that name stays.
+# The agent can write the home, so only list lines of the form skills/<name> or plugins/<name>
+# are used, and a symbolic link in place of .agents, .agents/skills or .agents/plugins stops
+# the step.
+set -u
+agents=$1/.agents
+image_home=$2
+list=$agents/.omicsbase-image
+
+for d in "$agents" "$agents/skills" "$agents/plugins"; do
+  if [ -L "$d" ]; then
+    echo "$d is a symbolic link; the report home's add-on folders are left as they are." >&2
+    exit 1
+  fi
+done
+if [ -f "$list" ]; then
+  grep -xE '(skills|plugins)/[A-Za-z0-9_][A-Za-z0-9._-]*' "$list" | while read -r d; do
+    rm -rf "$agents/$d"
+  done
+fi
+rm -f "$list"
+[ "${OMICSBASE_ADDONS_DISABLED:-}" = 1 ] && exit 0
+
+add() {
+  [ -e "$agents/$2/${1##*/}" ] && return
+  mkdir -p "$agents/$2" && cp -a "$1" "$agents/$2/" && echo "$2/${1##*/}" >> "$list" \
+    || { echo "Add-on folder $1 could not be copied into the report home; it is left out." >&2
+         rm -rf "$agents/$2/${1##*/}"; }
+}
+for s in "$image_home"/.agents/skills/*; do
+  if [ -e "$s" ]; then add "$s" skills; fi
+done
+for p in "${OMICSBASE_PLUGINS_DIR:-/opt/omicsbase/plugins}"/*; do
+  if [ -f "$p/.claude-plugin/plugin.json" ] || [ -f "$p/.plugin/plugin.json" ]; then add "$p" plugins; fi
+done

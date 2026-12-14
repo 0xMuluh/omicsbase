@@ -168,6 +168,7 @@ services:
       - OMICSBASE_OPENHANDS_PUBLIC_URL=${OMICSBASE_REPORTS_URL:-http://localhost:3001}
       - VSCODE_PORT=18002
       - OH_ENABLE_VSCODE=false
+      - OMICSBASE_ADDONS_DISABLED=${OMICSBASE_ADDONS_DISABLED:-}
       # No provider keys: each user adds their own in Reports' settings.
     volumes:
       # Only the report folders: notes stay with the app and the engine.

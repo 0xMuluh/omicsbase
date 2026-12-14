@@ -22,11 +22,17 @@ if [ ! -f "$image" ]; then
   exit 1
 fi
 mkdir -p "$state/home" "$state/projects"
+# OMICSBASE_ADDONS_DISABLED=1 in the submission turns off the image's add-ons in the job too.
+export APPTAINERENV_OMICSBASE_ADDONS_DISABLED=${OMICSBASE_ADDONS_DISABLED:-}
 
 # One report per session: its own folder only, and a home of its own so that sessions running
 # at the same time never share OpenHands settings, history or databases. A new report home
 # starts with the shared home's settings, saved secrets and tool configuration only: earlier
-# conversations, agent histories and working folders belong to other reports.
+# conversations, agent histories and working folders belong to other reports. At every start,
+# report_home.sh in the image brings the home's copies of the image's skills (~/.agents/skills)
+# and plugin folders (OMICSBASE_PLUGINS_DIR, loaded from ~/.agents/plugins) in line with the
+# image and OMICSBASE_ADDONS_DISABLED. It runs in the image with only the home mounted, because
+# the agent can write the home.
 report=${REPORTS_REPORT:-}
 home=$state/home
 mounts=(--bind "$state/projects:/projects")
@@ -49,6 +55,9 @@ if [ -n "$report" ]; then
     done
     mv "$home.new" "$home"
   fi
+  apptainer exec --cleanenv --no-mount home,cwd --bind "$home:/mnt" "$image" \
+    /opt/omicsbase/report_home.sh /mnt /home/openhands \
+    || echo "The image's add-on folders could not be brought up to date in $home." >&2
   mounts=(--bind "$state/projects/$report:/projects/$report")
   export APPTAINERENV_OMICSBASE_REPORT=$report
 fi
