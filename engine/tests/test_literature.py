@@ -2,6 +2,8 @@
 import asyncio
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -35,6 +37,8 @@ PREPRINT = {
     "bookOrReportDetails": {"publisher": "bioRxiv", "yearOfPublication": 2026},
 }
 RESPONSE = {"hitCount": 2, "resultList": {"result": [ARTICLE, PREPRINT]}}
+ROOT = Path(__file__).resolve().parents[2]
+SETTINGS = ("OMICSBASE_LITERATURE", "OMICSBASE_LITERATURE_URL", "OMICSBASE_USER_AGENT")
 
 
 class LiteratureTests(unittest.TestCase):
@@ -154,6 +158,43 @@ class LiteratureTests(unittest.TestCase):
         res = client.post("/api/projects/note-1/citations", json=body, headers=headers)
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()["matched"][0]["pmid"], "42993212")
+
+
+class LiteratureSettingsTests(unittest.TestCase):
+    """The settings are read when the engine starts, so each case starts a new Python."""
+
+    def start(self, code, **settings):
+        env = {name: value for name, value in os.environ.items() if name not in SETTINGS}
+        with tempfile.TemporaryDirectory(prefix="ob-literature-settings-") as projects:
+            env.update(PROJECTS_DIR=projects, OMICSBASE_ADDONS_DISABLED="1", **settings)
+            proc = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True,
+                                  text=True, timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout.splitlines()[-1])
+
+    def server_tools(self, **settings):
+        code = ("import asyncio, json; from engine import server; "
+                "print(json.dumps([[t.name for t in asyncio.run(server.mcp.list_tools())], server.mcp.instructions]))")
+        return self.start(code, **settings)
+
+    def test_europe_pmc_address_and_user_agent_can_be_set(self):
+        code = ("import json; from engine import literature; "
+                "print(json.dumps([literature.EUROPE_PMC_SEARCH, literature.USER_AGENT]))")
+        self.assertEqual(self.start(code), ["https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+                                            "OmicsBase literature search (https://omicsbase.utu.fi)"])
+        self.assertEqual(
+            self.start(code, OMICSBASE_LITERATURE_URL="https://pmc.example.org/rest",
+                       OMICSBASE_USER_AGENT="Example notes (https://notes.example.org)"),
+            ["https://pmc.example.org/rest/search", "Example notes (https://notes.example.org)"])
+
+    def test_literature_off_drops_the_tool_and_its_instructions(self):
+        tools, instructions = self.server_tools()
+        self.assertIn("search_literature", tools)
+        self.assertEqual(instructions, server.NOTE_INSTRUCTIONS + "\n\n" + server.LITERATURE_INSTRUCTIONS)
+        tools, instructions = self.server_tools(OMICSBASE_LITERATURE="off")
+        self.assertNotIn("search_literature", tools)
+        self.assertIn("execute_r_cell", tools)
+        self.assertEqual(instructions, server.NOTE_INSTRUCTIONS)
 
 
 if __name__ == "__main__":

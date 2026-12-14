@@ -37,7 +37,8 @@ _ENV_NAMES = {
 }
 _ENV_PREFIXES = ("LC_", "R_", "BIOCONDUCTOR_")
 # Never passed, even when the name is allowed above (R_ also matches Kubernetes service
-# variables of a service whose name starts with "r-").
+# variables of a service whose name starts with "r-"), unless OMICSBASE_SANDBOX_ENV_ALLOW
+# lists the exact name.
 _ENV_DENIED = re.compile("SECRET|TOKEN|KEY|PASSWORD|KUBERNETES|_SERVICE_|_PORT", re.IGNORECASE)
 # The engine image's Python (engine/Dockerfile), which reticulate uses.
 _VENV_PYTHON = "/opt/venv/bin/python"
@@ -117,9 +118,14 @@ def _handled_access(abi: int) -> int:
 
 def session_env(home: Path, tmp: Path) -> dict[str, str]:
     """The environment of an R session: allowed variables only, private HOME and TMPDIR."""
+    # OMICSBASE_SANDBOX_ENV_ALLOW: a comma list of more names, or prefixes ending in "*".
+    extra = [item.strip() for item in os.environ.get("OMICSBASE_SANDBOX_ENV_ALLOW", "").split(",") if item.strip()]
+    listed = {item for item in extra if not item.endswith("*")}
+    prefixes = _ENV_PREFIXES + tuple(item[:-1] for item in extra if item.endswith("*"))
     env = {
         name: value for name, value in os.environ.items()
-        if (name in _ENV_NAMES or name.startswith(_ENV_PREFIXES)) and not _ENV_DENIED.search(name)
+        if name in listed
+        or ((name in _ENV_NAMES or name.startswith(prefixes)) and not _ENV_DENIED.search(name))
     }
     # Compose files written before the engine's Python moved to a venv set the system
     # Python, which has no mofapy2; MOFA2 would then build a conda environment instead.

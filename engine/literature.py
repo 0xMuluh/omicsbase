@@ -6,6 +6,7 @@ a reply counts as found only when a search in the same note returned that paper.
 """
 import html
 import json
+import os
 import re
 import time
 import urllib.error
@@ -13,8 +14,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-EUROPE_PMC_SEARCH = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
-USER_AGENT = "OmicsBase literature search (https://omicsbase.utu.fi)"
+# OMICSBASE_LITERATURE=off leaves the search out of the agent's tools (engine/server.py).
+ENABLED = os.environ.get("OMICSBASE_LITERATURE") != "off"
+EUROPE_PMC_URL = os.environ.get("OMICSBASE_LITERATURE_URL", "https://www.ebi.ac.uk/europepmc/webservices/rest")
+EUROPE_PMC_SEARCH = f"{EUROPE_PMC_URL}/search"
+USER_AGENT = os.environ.get("OMICSBASE_USER_AGENT", "OmicsBase literature search (https://omicsbase.utu.fi)")
 # Europe PMC sometimes takes 30-45 s to answer, and now and then returns 503; one retry covers both.
 TIMEOUT_SECONDS = 60
 RETRY_DELAY_SECONDS = 2
