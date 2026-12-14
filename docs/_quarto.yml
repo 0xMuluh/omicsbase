@@ -69,6 +69,7 @@ website:
         contents:
           - develop/architecture.qmd
           - develop/repository.qmd
+          - develop/images.qmd
           - develop/dev-loop.qmd
           - develop/contributing.qmd
           - develop/upstream.qmd

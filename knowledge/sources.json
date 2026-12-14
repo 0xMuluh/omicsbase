@@ -72,12 +72,12 @@
       "license_statements": [
         {
           "path": "DESCRIPTION",
-          "statement": "CC BY-NC-SA 4.0",
+          "statement": "CC BY 4.0",
           "url": "https://github.com/microbiome/OMA/blob/f199a29346e8a642f79c8afd3d88aed5ed97cd93/DESCRIPTION"
         },
         {
           "path": "inst/index.qmd",
-          "statement": "CC BY-NC 3.0 US (book text; differs from package metadata)",
+          "statement": "CC BY 4.0 (book text)",
           "url": "https://github.com/microbiome/OMA/blob/f199a29346e8a642f79c8afd3d88aed5ed97cd93/inst/index.qmd"
         }
       ]
@@ -122,12 +122,12 @@
       "license_statements": [
         {
           "path": "README.md",
-          "statement": "CC BY-NC 4.0 (book badge)",
+          "statement": "CC BY-SA 4.0 (book badge)",
           "url": "https://github.com/rformassspectrometry/Metabonaut/blob/46a551087afcd5ae65ddec0ff490d9bfe27df41d/README.md"
         },
         {
           "path": "DESCRIPTION",
-          "statement": "Artistic-2.0 (package metadata)",
+          "statement": "CC BY-SA 4.0",
           "url": "https://github.com/rformassspectrometry/Metabonaut/blob/46a551087afcd5ae65ddec0ff490d9bfe27df41d/DESCRIPTION"
         }
       ]
@@ -199,7 +199,7 @@
       "license_statements": [
         {
           "path": "DESCRIPTION",
-          "statement": "GPL (>= 2)",
+          "statement": "Artistic-2.0",
           "url": "https://github.com/thelovelab/rnaseqGene/blob/d0c63c734fd7b889b0199da3b57436ff0f520476/DESCRIPTION"
         }
       ]
@@ -220,7 +220,7 @@
       "license_statements": [
         {
           "path": "DESCRIPTION",
-          "statement": "CC BY 4.0",
+          "statement": "MIT + file LICENSE",
           "url": "https://github.com/tidyomics/tidyomicsWorkshop/blob/db39e8ecb871dc924bfc36bdf6c77b1e61b98b0e/DESCRIPTION"
         }
       ]
@@ -241,9 +241,9 @@
       "attribution": "Ricard Argelaguet, Damien Arnol, Britta Velten, Wolfgang Huber",
       "license_statements": [
         {
-          "path": "DESCRIPTION",
-          "statement": "GPL-3",
-          "url": "https://github.com/biofam/MOFA2/blob/6bf0836ba9834d24f61e965f2e5718909c28860f/DESCRIPTION"
+          "path": "LICENSE",
+          "statement": "LGPL-3",
+          "url": "https://github.com/biofam/MOFA2/blob/6bf0836ba9834d24f61e965f2e5718909c28860f/LICENSE"
         }
       ]
     },

@@ -459,6 +459,46 @@ def add_to_index(
         conn.close()
     return stats
 
+
+def remove_package_docs(db_path: str | Path, packages: Iterable[str]) -> int:
+    """Delete the help pages and vignettes of `packages` (as index_package_docs wrote them)
+    and rewrite the file, so no page of the deleted text is left in it. Returns the number
+    of chunks deleted."""
+    slugs = sorted({f"pkg:{name.lower()}" for name in packages})
+    db_file = Path(db_path).resolve()
+    if not db_file.exists():
+        raise FileNotFoundError(f"Database not found at {db_file}")
+    conn = sqlite3.connect(str(db_file))
+    try:
+        marks = ",".join("?" * len(slugs))
+        removed = conn.execute(
+            f"SELECT count(*) FROM bioc_knowledge WHERE book_slug IN ({marks})", slugs).fetchone()[0]
+        conn.execute(f"DELETE FROM bioc_knowledge WHERE book_slug IN ({marks})", slugs)
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_sources'").fetchone():
+            conn.execute(f"DELETE FROM knowledge_sources WHERE book_slug IN ({marks})", slugs)
+        # Merge the full-text index, so its terms of the deleted pages go too, then rebuild
+        # the file without the freed pages.
+        conn.execute("INSERT INTO bioc_knowledge(bioc_knowledge) VALUES ('optimize')")
+        conn.commit()
+        conn.execute("VACUUM")
+    finally:
+        conn.close()
+    return removed
+
+
+def remove_package_exports(exports_path: str | Path, packages: Iterable[str]) -> int:
+    """Delete `packages` from an exports file as extract_package_docs.R wrote it. Returns the
+    number of packages deleted."""
+    exports_file = Path(exports_path)
+    data = json.loads(exports_file.read_text(encoding="utf-8"))
+    drop = set(packages)
+    kept = {name: names for name, names in data["packages"].items() if name not in drop}
+    removed = len(data["packages"]) - len(kept)
+    data["packages"] = kept
+    exports_file.write_text(json.dumps(data), encoding="utf-8")
+    return removed
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         raise SystemExit("Use scripts/setup_knowledge.py to download pinned sources, or pass an explicit source directory here.")

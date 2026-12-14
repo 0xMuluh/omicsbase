@@ -4,7 +4,7 @@ OmicsBase code is MIT-licensed. Downloaded book text and code retain their sourc
 
 The index is a mechanical extraction of QMD/Rmd prose and code chunks, not an evaluation or rendering of the books. Search results identify the book, exact source commit, source file URL, and the source license statements below. Author/contributor details remain available in each pinned repository.
 
-The older internal catalog had inaccurate license labels. This manifest records the statements actually found at the pinned revisions, including disagreements between package metadata and book text. It does not resolve those disagreements or grant additional permissions.
+The older internal catalog had inaccurate license labels. This manifest records the statements found at the pinned revisions. It does not grant additional permissions.
 
 ## Orchestrating Single-Cell Analysis with Bioconductor
 
@@ -23,10 +23,10 @@ The older internal catalog had inaccurate license labels. This manifest records 
 ## Orchestrating Microbiome Analysis with Bioconductor
 
 - Book: https://bioconductor.org/books/release/OMA/
-- Source and author/contributor information: https://github.com/microbiome/OMA/tree/22d30d95bd3994e8838a1b9401e9e70563f316de
-- Pinned revision: `22d30d95bd3994e8838a1b9401e9e70563f316de`
-- CC BY-NC-SA 4.0: [source notice in DESCRIPTION](https://github.com/microbiome/OMA/blob/22d30d95bd3994e8838a1b9401e9e70563f316de/DESCRIPTION)
-- CC BY-NC 3.0 US (book text; differs from package metadata): [source notice in inst/index.qmd](https://github.com/microbiome/OMA/blob/22d30d95bd3994e8838a1b9401e9e70563f316de/inst/index.qmd)
+- Source and author/contributor information: https://github.com/microbiome/OMA/tree/f199a29346e8a642f79c8afd3d88aed5ed97cd93
+- Pinned revision: `f199a29346e8a642f79c8afd3d88aed5ed97cd93`
+- CC BY 4.0: [source notice in DESCRIPTION](https://github.com/microbiome/OMA/blob/f199a29346e8a642f79c8afd3d88aed5ed97cd93/DESCRIPTION)
+- CC BY 4.0 (book text): [source notice in inst/index.qmd](https://github.com/microbiome/OMA/blob/f199a29346e8a642f79c8afd3d88aed5ed97cd93/inst/index.qmd)
 
 ## R for Mass Spectrometry
 
@@ -38,45 +38,45 @@ The older internal catalog had inaccurate license labels. This manifest records 
 ## Metabonaut (Metabolomics)
 
 - Book: https://rformassspectrometry.github.io/Metabonaut/
-- Source and author/contributor information: https://github.com/rformassspectrometry/Metabonaut/tree/35a1a9b99fb9434348ae7c1e05ea801d754a16db
-- Pinned revision: `35a1a9b99fb9434348ae7c1e05ea801d754a16db`
-- CC BY-NC 4.0 (book badge): [source notice in README.md](https://github.com/rformassspectrometry/Metabonaut/blob/35a1a9b99fb9434348ae7c1e05ea801d754a16db/README.md)
-- Artistic-2.0 (package metadata): [source notice in DESCRIPTION](https://github.com/rformassspectrometry/Metabonaut/blob/35a1a9b99fb9434348ae7c1e05ea801d754a16db/DESCRIPTION)
+- Source and author/contributor information: https://github.com/rformassspectrometry/Metabonaut/tree/46a551087afcd5ae65ddec0ff490d9bfe27df41d
+- Pinned revision: `46a551087afcd5ae65ddec0ff490d9bfe27df41d`
+- CC BY-SA 4.0 (book badge): [source notice in README.md](https://github.com/rformassspectrometry/Metabonaut/blob/46a551087afcd5ae65ddec0ff490d9bfe27df41d/README.md)
+- CC BY-SA 4.0: [source notice in DESCRIPTION](https://github.com/rformassspectrometry/Metabonaut/blob/46a551087afcd5ae65ddec0ff490d9bfe27df41d/DESCRIPTION)
 
 ## Orchestrating Single-Cell Analysis: Basics
 
 - Book: https://bioconductor.org/books/release/OSCA.basic/
-- Source and author/contributor information: https://github.com/OSCA-source/OSCA.basic/tree/e82ba056962c949f361798fb11dba6a884cd32d4
-- Pinned revision: `e82ba056962c949f361798fb11dba6a884cd32d4`
-- CC BY 4.0: [source notice in DESCRIPTION](https://github.com/OSCA-source/OSCA.basic/blob/e82ba056962c949f361798fb11dba6a884cd32d4/DESCRIPTION)
+- Source and author/contributor information: https://github.com/OSCA-source/OSCA.basic/tree/71cb54c7f1d513bc199771af86ed1b94f359e276
+- Pinned revision: `71cb54c7f1d513bc199771af86ed1b94f359e276`
+- CC BY 4.0: [source notice in DESCRIPTION](https://github.com/OSCA-source/OSCA.basic/blob/71cb54c7f1d513bc199771af86ed1b94f359e276/DESCRIPTION)
 
 ## Orchestrating Single-Cell Analysis: Advanced
 
 - Book: https://bioconductor.org/books/release/OSCA.advanced/
-- Source and author/contributor information: https://github.com/OSCA-source/OSCA.advanced/tree/2f1050180630665e196962cde3c2742ddd066a51
-- Pinned revision: `2f1050180630665e196962cde3c2742ddd066a51`
-- CC BY 4.0: [source notice in DESCRIPTION](https://github.com/OSCA-source/OSCA.advanced/blob/2f1050180630665e196962cde3c2742ddd066a51/DESCRIPTION)
+- Source and author/contributor information: https://github.com/OSCA-source/OSCA.advanced/tree/6fde3a71b6300c5fcdb254ab280e47521c18e0c2
+- Pinned revision: `6fde3a71b6300c5fcdb254ab280e47521c18e0c2`
+- CC BY 4.0: [source notice in DESCRIPTION](https://github.com/OSCA-source/OSCA.advanced/blob/6fde3a71b6300c5fcdb254ab280e47521c18e0c2/DESCRIPTION)
 
 ## RNA-Seq Workflow: Gene-Level Exploratory Analysis and Differential Expression
 
 - Workflow: https://www.bioconductor.org/packages/rnaseqGene
-- Source and author/contributor information: https://github.com/thelovelab/rnaseqGene/tree/0d7e27dde3ca9875cf94770ed9de35e346dd3676
-- Pinned revision: `0d7e27dde3ca9875cf94770ed9de35e346dd3676`
-- GPL (>= 2): [source notice in DESCRIPTION](https://github.com/thelovelab/rnaseqGene/blob/0d7e27dde3ca9875cf94770ed9de35e346dd3676/DESCRIPTION)
+- Source and author/contributor information: https://github.com/thelovelab/rnaseqGene/tree/d0c63c734fd7b889b0199da3b57436ff0f520476
+- Pinned revision: `d0c63c734fd7b889b0199da3b57436ff0f520476`
+- Artistic-2.0: [source notice in DESCRIPTION](https://github.com/thelovelab/rnaseqGene/blob/d0c63c734fd7b889b0199da3b57436ff0f520476/DESCRIPTION)
 
 ## Tidyomics Analysis Tutorials & Workflows
 
 - Tutorial site: https://tidyomics.github.io/tidyomicsBlog/
 - Source and author/contributor information: https://github.com/tidyomics/tidyomicsWorkshop/tree/db39e8ecb871dc924bfc36bdf6c77b1e61b98b0e
 - Pinned revision: `db39e8ecb871dc924bfc36bdf6c77b1e61b98b0e`
-- CC BY 4.0: [source notice in DESCRIPTION](https://github.com/tidyomics/tidyomicsWorkshop/blob/db39e8ecb871dc924bfc36bdf6c77b1e61b98b0e/DESCRIPTION)
+- MIT + file LICENSE: [source notice in DESCRIPTION](https://github.com/tidyomics/tidyomicsWorkshop/blob/db39e8ecb871dc924bfc36bdf6c77b1e61b98b0e/DESCRIPTION)
 
 ## Multi-Omics Factor Analysis (MOFA2) Workflows
 
 - Tutorials: https://biofam.github.io/MOFA2/
-- Source and author/contributor information: https://github.com/biofam/MOFA2/tree/4a102f2b491ab600738ddf693a70f0baf032ca68
-- Pinned revision: `4a102f2b491ab600738ddf693a70f0baf032ca68`
-- GPL-3: [source notice in DESCRIPTION](https://github.com/biofam/MOFA2/blob/4a102f2b491ab600738ddf693a70f0baf032ca68/DESCRIPTION)
+- Source and author/contributor information: https://github.com/biofam/MOFA2/tree/6bf0836ba9834d24f61e965f2e5718909c28860f
+- Pinned revision: `6bf0836ba9834d24f61e965f2e5718909c28860f`
+- LGPL-3: [source notice in LICENSE](https://github.com/biofam/MOFA2/blob/6bf0836ba9834d24f61e965f2e5718909c28860f/LICENSE)
 
 ## Single-cell RNA-seq Analyses with Scrapper (Scrapbook)
 
@@ -92,4 +92,4 @@ The older internal catalog had inaccurate license labels. This manifest records 
 - Pinned revision: `50af22bc92d8fdc5e3a0fc624a35cea2a0f502ca`
 - MIT: [source notice in LICENSE](https://github.com/tidyomics/tidySpatialWorkshop/blob/50af22bc92d8fdc5e3a0fc624a35cea2a0f502ca/LICENSE)
 
-OMA and Metabonaut book notices include noncommercial terms. R for Mass Spectrometry is licensed under CC BY-SA 4.0. Preserve the original notices and assess the applicable source terms before redistributing an index or using the material commercially. No prebuilt mixed-license database is published by this change.
+No book at these revisions carries noncommercial terms. R for Mass Spectrometry and Metabonaut are licensed under CC BY-SA 4.0. Preserve the original notices and assess the applicable source terms before redistributing an index or using the material commercially. No prebuilt mixed-license database is published by this change.

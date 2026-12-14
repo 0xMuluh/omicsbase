@@ -11,7 +11,7 @@ Everything starts from one repository: [github.com/0xMuluh/omicsbase](https://gi
 | --- | --- |
 | `librechat/` | The notes app: our fork of LibreChat, included as a submodule. |
 | `openhands/` | The Reports interface: our fork of the OpenHands interface (Agent Canvas), included as a submodule. |
-| `engine/` | The notes engine: `server.py` (MCP tools and HTTP API), `access.py` (who may call it), `note_pods.py` (one pod per note on Kubernetes), `note_workers.py` (shared worker pods on Kubernetes), `kernel/` (R sessions, `session_memory.py` for their memory), `knowledge/` (the books index), `tests/`, and the engine image: its `Dockerfile` (Bioconductor, system libraries, R packages, Quarto, the engine's Python packages), `requirements.txt` and `image/` (the R package list `r-package-list.R` and its installer `r-packages.R`). |
+| `engine/` | The notes engine: `server.py` (MCP tools and HTTP API), `access.py` (who may call it), `note_pods.py` (one pod per note on Kubernetes), `note_workers.py` (shared worker pods on Kubernetes), `kernel/` (R sessions, `session_memory.py` for their memory), `knowledge/` (the books index), `tests/`, the engine's Python packages (`requirements.txt`), and `image/`: the Dockerfiles of the three engine images (`base`, `life`, `academic`), the R package list `r-package-list.R` and its installer `r-packages.R`, the licence guard `licence-guard.R`, and Bioconductor's `install_bioc_sysdeps.sh`. See [Engine images](images.qmd). |
 | `docker/openhands/` | The Reports image: its `Dockerfile`, our gateway (`gateway/`: launch API, editor, report viewer) and `patch_entrypoint.py`, which adjusts upstream's start script while the image is built. |
 | `deployment/` | Settings for omicsbase.utu.fi. See the table below. |
 | `local/` | The local install: `docker-compose.yml`, `librechat.yaml`, `.env.example`, `reports-gate.Caddyfile`, `import_examples.js` (loads the example notes), and `engine-server/` for running notes on another server. |
@@ -20,7 +20,7 @@ Everything starts from one repository: [github.com/0xMuluh/omicsbase](https://gi
 | `knowledge/` | The list of books in the knowledge index (`sources.json`), their licences (`ATTRIBUTION.md`) and a README. |
 | `tests/` | Python tests for the Reports gateway, the router, the pairing connector and the knowledge setup, and a Node test for the note data bridge in `librechat/`. |
 | `docs/` | These docs, as a Quarto website. |
-| `.github/` | The workflows (`workflows/docs.yml` for these docs, `workflows/engine-image.yml` for the engine image, `workflows/root-tests.yml` for the tests in `tests/`) and the pull request template. |
+| `.github/` | The workflows (`workflows/docs.yml` for these docs, `workflows/engine-image.yml` for the engine image, `workflows/release.yml` for the release images, `workflows/root-tests.yml` for the tests in `tests/`) and the pull request template. |
 | `.env.example` | Settings template for running the full stack from source. See [Development loop](dev-loop.qmd#from-source). |
 | `LICENSE`, `licenses/`, `THIRD_PARTY_NOTICES.md` | Our MIT licence and the licences of the code we build on. |
 | `UPSTREAM.md` | Where the forks come from. |
@@ -36,7 +36,7 @@ The `projects/` folder holds note and report files at run time. Git ignores it.
 | `Caddyfile.production` | The web server rules for the three production hosts. |
 | `roihu/` | Reports sessions: `roihu_router.py` (the router), `reports.sbatch` and `pull_image.sbatch` (Roihu jobs), `Dockerfile` (the Reports image for Roihu and own computers), `roihu_entrypoint.py`, and `connect.py` (pairing an own computer). |
 | `lumi-k/engine.yaml` | The Kubernetes manifest for the notes engine on LUMI-K. |
-| `rahti/Dockerfile` | Makes the engine image run as a random non-root user, which Kubernetes platforms at CSC require. The LUMI-K image is built with it. |
+| `rahti/engine.yaml` | The Kubernetes manifest for the notes engine on Rahti. |
 | `seo/` | `robots.txt` and the search-console verification file. |
 | `local-image-inventory.json` | A record of image names and IDs. |
 
@@ -45,7 +45,7 @@ The `projects/` folder holds note and report files at run time. Git ignores it.
 | Script | What it does |
 | --- | --- |
 | `build_librechat.py` | Builds the LibreChat image from `librechat/`. |
-| `build_engine.py` | Builds the engine image from `engine/Dockerfile`. |
+| `build_engine.py` | Builds the three engine images from `engine/image/`. |
 | `fetch_knowledge_db.py` | Copies `knowledge.db` out of a published engine image, for builds without `setup_knowledge.py`. |
 | `build_openhands.py` | Tests and builds the Reports interface from `openhands/`, then builds the Reports image. |
 | `setup_knowledge.py` | Downloads the books and writes `engine/knowledge/knowledge.db`. |

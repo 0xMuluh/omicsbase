@@ -51,6 +51,20 @@ spec:
               value: https://omicsbase-engine.2.rahtiapp.fi
             - name: DOMAIN_CLIENT
               value: https://omicsbase.utu.fi
+            # Rahti runs the image as a random user in group 0: home in the image's
+            # group-writable /app/home, note folders and download caches on the volume.
+            - name: HOME
+              value: /app/home
+            - name: PROJECTS_DIR
+              value: /data/projects
+            - name: EXPERIMENT_HUB_CACHE
+              value: /data/cache/ExperimentHub
+            - name: ANNOTATION_HUB_CACHE
+              value: /data/cache/AnnotationHub
+            - name: R_USER_CACHE_DIR
+              value: /data/cache/R
+            - name: XDG_CACHE_HOME
+              value: /data/cache/xdg
             # A 12 GiB limit holds about three live R sessions with data loaded.
             - name: NOTE_MAX_SESSIONS
               value: "3"

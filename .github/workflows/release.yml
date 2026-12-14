@@ -1,0 +1,150 @@
+# Publish a release from its tag (2026.12.13, or 2026.12.13.2 for a second one that day):
+# push the images to ghcr.io with that version: the engine images omicsbase-base,
+# omicsbase-life and omicsbase-engine (engine-image.yml, with its tests), LibreChat from the
+# librechat submodule, and Reports from the openhands submodule on that engine, for the local
+# install and, with the Roihu layer (deployment/roihu/Dockerfile), as <version>-roihu. When all
+# are pushed, move latest to them (the Roihu image keeps its version tag only) and attach
+# images.json, each image with its digest, to the GitHub release, which is created with notes
+# from the merged pull requests if it does not exist yet (docs/develop/contributing.qmd#release).
+name: Release
+
+on:
+  push:
+    tags: ["20[0-9][0-9].[0-9][0-9].[0-9][0-9]", "20[0-9][0-9].[0-9][0-9].[0-9][0-9].[0-9]+"]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ github.ref_name }}
+
+jobs:
+  engine:
+    uses: ./.github/workflows/engine-image.yml
+
+  librechat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    env:
+      IMAGE: omicsbase-librechat:ci
+      REGISTRY_IMAGE: ghcr.io/0xmuluh/omicsbase-librechat
+    steps:
+      # The image and its build stages need more room than the runner has free by default.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@v4
+      - name: LibreChat submodule
+        run: git submodule update --init --depth 1 librechat
+      - name: Build
+        run: python3 scripts/build_librechat.py --tag "$IMAGE"
+      # The label links the package to this repository, as for the engine.
+      - name: Push
+        id: push
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          printf 'FROM %s\nLABEL org.opencontainers.image.source=https://github.com/0xMuluh/omicsbase org.opencontainers.image.licenses=MIT org.opencontainers.image.version=%s org.opencontainers.image.description="OmicsBase LibreChat"\n' \
+            "$IMAGE" "$VERSION" | docker build -t "$REGISTRY_IMAGE:$VERSION" -
+          docker push "$REGISTRY_IMAGE:$VERSION"
+          digest=$(docker buildx imagetools inspect "$REGISTRY_IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
+          echo "image=$REGISTRY_IMAGE:$VERSION@$digest" >> "$GITHUB_OUTPUT"
+
+  # The local install's Reports image (docker/openhands), built on the engine image this
+  # release has just pushed, by digest, and the Roihu image built on it.
+  reports:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+      roihu: ${{ steps.push.outputs.roihu }}
+    env:
+      ENGINE: ${{ needs.engine.outputs.image }}
+      REGISTRY_IMAGE: ghcr.io/0xmuluh/omicsbase-reports
+    steps:
+      # The engine image is about 14 GB unpacked.
+      - uses: jlumbroso/free-disk-space@v2.0.0
+        with:
+          preinstalled-runtimes: true
+      - uses: actions/checkout@v4
+      # Only the OpenHands fork; the LibreChat submodule is not part of this image.
+      - name: OpenHands submodule
+        run: git submodule update --init --depth 1 openhands
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Pull the engine image
+        run: |
+          docker pull "$ENGINE"
+          df -h /
+      # Contract tests, typecheck and frontend build in the submodule, then docker/openhands.
+      - name: Build
+        run: python3 scripts/build_openhands.py --tag "$REGISTRY_IMAGE:$VERSION" --base-image "$ENGINE"
+      # As reports-image.yml does: room for the second image.
+      - name: Build the Roihu layer
+        run: |
+          rm -rf openhands/node_modules
+          docker builder prune -f
+          docker build --progress=plain -f deployment/roihu/Dockerfile \
+            --build-arg BASE_IMAGE="$REGISTRY_IMAGE:$VERSION" \
+            --label org.opencontainers.image.source=https://github.com/0xMuluh/omicsbase \
+            --label org.opencontainers.image.version="$VERSION-roihu" \
+            -t "$REGISTRY_IMAGE:$VERSION-roihu" .
+          deployment/roihu/check_image.sh "$REGISTRY_IMAGE:$VERSION-roihu" "$ENGINE"
+      - name: Push
+        id: push
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for pair in image:$VERSION roihu:$VERSION-roihu; do
+            tag=${pair#*:}
+            docker push "$REGISTRY_IMAGE:$tag"
+            digest=$(docker buildx imagetools inspect "$REGISTRY_IMAGE:$tag" --format '{{.Manifest.Digest}}')
+            echo "${pair%%:*}=$REGISTRY_IMAGE:$tag@$digest" >> "$GITHUB_OUTPUT"
+          done
+
+  release:
+    needs: [engine, librechat, reports]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LIFE: ${{ needs.engine.outputs.life }}
+      ENGINE: ${{ needs.engine.outputs.image }}
+      LIBRECHAT: ${{ needs.librechat.outputs.image }}
+      REPORTS: ${{ needs.reports.outputs.image }}
+      REPORTS_ROIHU: ${{ needs.reports.outputs.roihu }}
+    steps:
+      - name: images.json
+        run: |
+          jq -n --arg life "$LIFE" --arg engine "$ENGINE" --arg librechat "$LIBRECHAT" \
+            --arg reports "$REPORTS" --arg reports_roihu "$REPORTS_ROIHU" \
+            '{life: $life, engine: $engine, librechat: $librechat, reports: $reports, reports_roihu: $reports_roihu}' \
+            | tee images.json
+      # Each image is <name>:<version>@sha256:<digest>; latest points at that digest.
+      - name: Move latest
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for image in "$LIFE" "$ENGINE" "$LIBRECHAT" "$REPORTS"; do
+            name=${image%%@*}
+            name=${name%:*}
+            docker buildx imagetools create --tag "$name:latest" "$name@${image#*@}"
+          done
+      - name: GitHub release
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release upload "$VERSION" images.json --clobber
+          else
+            gh release create "$VERSION" images.json --verify-tag --generate-notes
+          fi

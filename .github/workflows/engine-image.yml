@@ -1,14 +1,23 @@
-# Build the engine image with its knowledge index, run the engine tests and a few checks
-# inside it. On pull requests that change the engine it pushes nothing; on a release tag
-# (2026.11.27) it pushes the image to ghcr.io with that version and latest
+# Build the three engine images with their knowledge index (scripts/build_engine.py):
+# omicsbase-base, omicsbase-life on it, and omicsbase-engine on that. Run the engine tests and a
+# few checks in omicsbase-engine, and the layer and licence-guard tests in omicsbase-life. On pull
+# requests that change the engine it pushes nothing. On a release tag (2026.11.27) release.yml
+# calls it; it then pushes the three images to ghcr.io with that version and gives the pushed
+# omicsbase-engine and omicsbase-life, with their digests, as the outputs image and life
 # (docs/develop/contributing.qmd#release).
 name: Engine image
 
 on:
   pull_request:
-    paths: ["engine/**", "knowledge/**", "scripts/setup_knowledge.py", "scripts/build_package_knowledge.py", ".github/workflows/engine-image.yml"]
-  push:
-    tags: ["20*.*"]
+    paths: ["engine/**", "knowledge/**", "scripts/setup_knowledge.py", "scripts/build_package_knowledge.py", "scripts/build_engine.py", ".github/workflows/engine-image.yml"]
+  workflow_call:
+    outputs:
+      image:
+        description: The pushed omicsbase-engine, <name>:<version>@sha256:<digest>
+        value: ${{ jobs.build.outputs.image }}
+      life:
+        description: The pushed omicsbase-life, <name>:<version>@sha256:<digest>
+        value: ${{ jobs.build.outputs.life }}
   workflow_dispatch:
 
 permissions:
@@ -21,12 +30,16 @@ concurrency:
 
 env:
   IMAGE: omicsbase-engine:ci
-  REGISTRY_IMAGE: ghcr.io/0xmuluh/omicsbase-engine
+  LIFE_IMAGE: omicsbase-life:ci
+  REGISTRY: ghcr.io/0xmuluh
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    outputs:
+      image: ${{ steps.push.outputs.engine }}
+      life: ${{ steps.push.outputs.life }}
     steps:
       # The image is about 14 GB unpacked; a fresh runner has less free space than that.
       - uses: jlumbroso/free-disk-space@v2.0.0
@@ -46,10 +59,12 @@ jobs:
       - name: Build
         env:
           GITHUB_PAT: ${{ github.token }}
-        run: docker build --progress=plain --secret id=github_pat,env=GITHUB_PAT -t "$IMAGE" engine
+        run: python3 scripts/build_engine.py --tag ci --secret id=github_pat,env=GITHUB_PAT
       - name: Size and free space
         run: |
-          docker image inspect --format '{{.Size}}' "$IMAGE" | numfmt --to=si --suffix=B
+          for image in omicsbase-base:ci "$LIFE_IMAGE" "$IMAGE"; do
+            echo "$image $(docker image inspect --format '{{.Size}}' "$image" | numfmt --to=si --suffix=B)"
+          done
           df -h /
       # The knowledge tests also read the repository's knowledge/ and scripts/.
       - name: Engine tests
@@ -65,6 +80,12 @@ jobs:
             echo "::endgroup::"
           done
           if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
+      # The life image holds no file of the restricted packages, and its guard refuses them.
+      - name: Life image tests
+        run: |
+          docker run --rm --user 0 -e PROJECTS_DIR=/tmp/projects \
+            -v "$PWD/engine/tests:/app/engine/tests:ro" --entrypoint sh "$LIFE_IMAGE" -c \
+            "cd /app && pip install -q pytest && python3 -m pytest -q -p no:cacheprovider engine/tests/test_image_layers.py engine/tests/test_licence_guard.py"
       - name: Packages load as the random LUMI-K user
         run: |
           docker run --rm --user 1000770000:0 -e HOME=/tmp -e PROJECTS_DIR=/tmp/projects \
@@ -107,16 +128,22 @@ jobs:
             for (p in key) cat(p, as.character(packageVersion(p)), "\n")
             behind <- intersect(rownames(old), key)
             if (length(behind)) stop("Older than the Bioconductor release: ", paste(behind, collapse = ", "))'
+      # release.yml moves latest once all images of the release are pushed.
       - name: Push the release
+        id: push
         if: startsWith(github.ref, 'refs/tags/')
         env:
           VERSION: ${{ github.ref_name }}
         run: |
           echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          printf 'FROM %s\nLABEL org.opencontainers.image.source=https://github.com/0xMuluh/omicsbase org.opencontainers.image.licenses=MIT org.opencontainers.image.version=%s org.opencontainers.image.description="OmicsBase engine"\n' \
-            "$IMAGE" "$VERSION" | docker build -t "$REGISTRY_IMAGE:$VERSION" -t "$REGISTRY_IMAGE:latest" -
-          docker push "$REGISTRY_IMAGE:$VERSION"
-          docker push "$REGISTRY_IMAGE:latest"
+          for layer in base life engine; do
+            name=omicsbase-$layer
+            printf 'FROM %s\nLABEL org.opencontainers.image.source=https://github.com/0xMuluh/omicsbase org.opencontainers.image.licenses=MIT org.opencontainers.image.version=%s org.opencontainers.image.description="OmicsBase engine, %s layer"\n' \
+              "$name:ci" "$VERSION" "$layer" | docker build -t "$REGISTRY/$name:$VERSION" -
+            docker push "$REGISTRY/$name:$VERSION"
+            digest=$(docker buildx imagetools inspect "$REGISTRY/$name:$VERSION" --format '{{.Manifest.Digest}}')
+            echo "$layer=$REGISTRY/$name:$VERSION@$digest" >> "$GITHUB_OUTPUT"
+          done
       # Help pages, vignettes and exports of the packages in this image, for
       # engine/knowledge/package_docs.json and package_exports.json. Commit them from the
       # artifact when the R packages change.

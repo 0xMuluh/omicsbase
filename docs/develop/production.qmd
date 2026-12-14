@@ -137,7 +137,7 @@ Do not run `git pull` on the VM checkout as a deployment step. Move it to an exa
 
 ## Notes engine on LUMI-K {#engine}
 
-The LUMI-K image must run as a random non-root user. It is the released engine image with `deployment/rahti/Dockerfile` on top. The plain engine image fails there.
+LUMI-K runs the released engine image as it is, as a random user in group 0 ([Run as a random user](images.qmd#random-user)). The manifest sets its home and cache folders.
 
 1. Make the release, so that CI has pushed `ghcr.io/0xmuluh/omicsbase-engine:<version>` ([Make a release](contributing.qmd#release)).
 2. On the VM, sign in to LUMI-K with `oc login`, then sign root's Docker in to the LUMI-K registry:
@@ -146,22 +146,32 @@ The LUMI-K image must run as a random non-root user. It is the released engine i
    sudo docker login -u "$(oc whoami)" -p "$(oc whoami -t)" registry.apps.v1.lumi-k.eu
    ```
 
-3. Build, test and push the LUMI-K image from the VM checkout:
+3. Copy the release to the LUMI-K registry from the VM checkout:
 
    ```bash
    sudo scripts/push_engine_lumik.sh <version>
    ```
 
-   It pulls the release, adds the LUMI-K layer, starts it as a random user in group 0, pushes it and prints its name, `registry.apps.v1.lumi-k.eu/omicsbase-utu/omicsbase-engine:lumik-<version>`.
+   It pulls the release, tags it for LUMI-K, starts it as a random user in group 0, pushes it and prints its name, `registry.apps.v1.lumi-k.eu/omicsbase-utu/omicsbase-engine:lumik-<version>`.
 
-4. Switch the engine to it and wait for the rollout:
+4. Give the Deployment the home, note and cache folders of `deployment/lumi-k/engine.yaml`. The release image takes them from the Deployment. Earlier LUMI-K images, built with the former `deployment/rahti/Dockerfile`, set the same values themselves, so a rollback to one of them still works. The command changes nothing once the folders are set:
+
+   ```bash
+   oc set env deploy/omicsbase-engine -c engine HOME=/app/home PROJECTS_DIR=/data/projects \
+     EXPERIMENT_HUB_CACHE=/data/cache/ExperimentHub ANNOTATION_HUB_CACHE=/data/cache/AnnotationHub \
+     R_USER_CACHE_DIR=/data/cache/R XDG_CACHE_HOME=/data/cache/xdg
+   ```
+
+   Without them, note folders land inside the container and are lost when it restarts.
+
+5. Switch the engine to the copied image and wait for the rollout:
 
    ```bash
    oc set image deploy/omicsbase-engine engine=<printed name>
    oc rollout status deploy/omicsbase-engine --timeout=15m
    ```
 
-5. Delete the note workers. The gateway starts new ones from its own image:
+6. Delete the note workers. The gateway starts new ones from its own image and settings:
 
    ```bash
    oc delete pod -l omicsbase-worker=true
@@ -169,7 +179,7 @@ The LUMI-K image must run as a random non-root user. It is the released engine i
 
    Open notes restart their R session once and restore their saved objects.
 
-To roll back, set the previous image in step 4 and delete the workers again.
+To roll back, set the previous image in step 5 and delete the workers again.
 
 The engine's secret on LUMI-K is a Kubernetes secret, created separately (see the header of `engine.yaml`). If you change `OMICSBASE_ENGINE_SECRET`, change it on both sides.
 

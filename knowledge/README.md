@@ -49,4 +49,4 @@ Without `package_exports.json` the map is built from every call found in book co
 
 Verified corpus: OSCA 22 chunks, OSTA 1,004, OMA 967, R for Mass Spectrometry 6, and Metabonaut 410: 2,409 total. A fresh download reproduced the existing local index content exactly. This describes the current QMD/Rmd extraction, not exhaustive coverage of all HTML/PDF/book subprojects.
 
-Original source notices are preserved in downloaded repositories and referenced in `sources.json`, the SQLite metadata table, and search results. Some source terms are noncommercial or differ between package metadata and book text; see the attribution file. This setup does not change their licenses.
+Original source notices are preserved in downloaded repositories and referenced in `sources.json`, the SQLite metadata table, and search results. The terms of each book are listed in the attribution file. This setup does not change their licenses.

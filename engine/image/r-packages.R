@@ -1,4 +1,9 @@
-# Bioconductor packages come as binaries for this Ubuntu from Posit Package Manager's
+# Install one stage of one image layer's R packages, as listed in r-package-list.R next to
+# this file:
+#
+#   Rscript r-packages.R <base|life|academic> <cran|bioc|github>
+#
+# Packages come as binaries for this Ubuntu from Posit Package Manager, for CRAN and its
 # Bioconductor mirror; Bioconductor's own container binaries are not published for 3.24.
 options(
   Ncpus = min(4L, max(1L, parallel::detectCores(logical = TRUE) - 1L)),
@@ -17,11 +22,20 @@ script_dir <- if (length(script_file_arg) > 0) {
 
 source(file.path(script_dir, "r-package-list.R"), local = TRUE)
 
-install_stage <- Sys.getenv("R_PACKAGE_STAGE", unset = "all")
-valid_stages <- c("cran", "bioc", "github", "all")
-if (!install_stage %in% valid_stages) {
-  stop("Unknown R_PACKAGE_STAGE: ", install_stage)
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) != 2L) {
+  stop("Usage: Rscript r-packages.R <", paste(names(r_packages), collapse = "|"), "> <cran|bioc|github>")
 }
+layer <- args[[1]]
+install_stage <- args[[2]]
+if (!layer %in% names(r_packages)) {
+  stop("Unknown layer: ", layer, ". Layers: ", paste(names(r_packages), collapse = ", "))
+}
+if (!install_stage %in% names(r_packages[[layer]])) {
+  stop("Layer ", layer, " has no ", install_stage, " stage. Its stages: ",
+       paste(names(r_packages[[layer]]), collapse = ", "))
+}
+stage_packages <- r_packages[[layer]][[install_stage]]
 
 package_present <- function(pkg) {
   isTRUE(requireNamespace(pkg, quietly = TRUE))
@@ -32,67 +46,6 @@ cran_repo <- "https://packagemanager.posit.co/cran/__linux__/resolute/latest"
 
 missing_packages <- function(packages) {
   packages[!vapply(packages, package_present, logical(1))]
-}
-
-install_cran_packages <- function(packages) {
-  packages <- missing_packages(packages)
-  if (length(packages) == 0) {
-    cat("CRAN stage already satisfied.\n")
-    return(invisible(TRUE))
-  }
-
-  cat("Installing CRAN package set:", paste(packages, collapse = ", "), "\n")
-  tryCatch(
-    {
-      install.packages(
-        packages,
-        repos = cran_repo,
-        dependencies = runtime_dependencies,
-        Ncpus = getOption("Ncpus", 1L)
-      )
-      TRUE
-    },
-    error = function(error) {
-      cat("CRAN batch install error:", conditionMessage(error), "\n")
-      FALSE
-    }
-  )
-
-  # Fallback to individual package install if batch missed anything
-  still_missing <- missing_packages(packages)
-  if (length(still_missing) > 0) {
-    cat("Retrying missing CRAN packages individually:", paste(still_missing, collapse = ", "), "\n")
-    for (pkg in still_missing) {
-      install_cran_package(pkg)
-    }
-  }
-}
-
-install_bioc_packages <- function(packages) {
-  packages <- missing_packages(packages)
-  if (length(packages) == 0) {
-    cat("Bioconductor stage already satisfied.\n")
-    return(invisible(TRUE))
-  }
-
-  cat("Installing Bioconductor package set:", paste(packages, collapse = ", "), "\n")
-  tryCatch(
-    {
-      BiocManager::install(
-        packages,
-        ask = FALSE,
-        update = FALSE,
-        dependencies = runtime_dependencies,
-        Ncpus = 1L,
-        build_vignettes = FALSE
-      )
-      TRUE
-    },
-    error = function(error) {
-      cat("Bioconductor batch install error:", conditionMessage(error), "\n")
-      FALSE
-    }
-  )
 }
 
 install_cran_package <- function(pkg) {
@@ -124,35 +77,57 @@ install_cran_package <- function(pkg) {
   status
 }
 
-install_bioc_package <- function(pkg) {
-  if (package_present(pkg)) {
-    cat("Bioconductor already installed:", pkg, "\n")
-    return(TRUE)
+install_cran_packages <- function(packages) {
+  packages <- missing_packages(packages)
+  if (length(packages) == 0) {
+    cat("CRAN stage already satisfied.\n")
+    return(invisible(TRUE))
   }
 
-  cat("Installing Bioconductor package:", pkg, "\n")
-  status <- tryCatch(
-    {
-      BiocManager::install(
-        pkg,
-        ask = FALSE,
-        update = FALSE,
-        dependencies = runtime_dependencies,
-        Ncpus = 1L,
-        build_vignettes = FALSE
-      )
-      package_present(pkg)
-    },
+  cat("Installing CRAN package set:", paste(packages, collapse = ", "), "\n")
+  tryCatch(
+    install.packages(
+      packages,
+      repos = cran_repo,
+      dependencies = runtime_dependencies,
+      Ncpus = getOption("Ncpus", 1L)
+    ),
     error = function(error) {
-      cat("Bioconductor install error for", pkg, ":", conditionMessage(error), "\n")
-      FALSE
+      cat("CRAN batch install error:", conditionMessage(error), "\n")
     }
   )
 
-  if (!status) {
-    cat("Bioconductor install failed for:", pkg, "\n")
+  # Fall back to one package at a time if the batch missed anything.
+  still_missing <- missing_packages(packages)
+  if (length(still_missing) > 0) {
+    cat("Retrying missing CRAN packages individually:", paste(still_missing, collapse = ", "), "\n")
+    for (pkg in still_missing) {
+      install_cran_package(pkg)
+    }
   }
-  status
+}
+
+install_bioc_packages <- function(packages) {
+  packages <- missing_packages(packages)
+  if (length(packages) == 0) {
+    cat("Bioconductor stage already satisfied.\n")
+    return(invisible(TRUE))
+  }
+
+  cat("Installing Bioconductor package set:", paste(packages, collapse = ", "), "\n")
+  tryCatch(
+    BiocManager::install(
+      packages,
+      ask = FALSE,
+      update = FALSE,
+      dependencies = runtime_dependencies,
+      Ncpus = 1L,
+      build_vignettes = FALSE
+    ),
+    error = function(error) {
+      cat("Bioconductor batch install error:", conditionMessage(error), "\n")
+    }
+  )
 }
 
 install_github_package <- function(repo) {
@@ -191,57 +166,27 @@ install_github_package <- function(repo) {
   status
 }
 
-if (!package_present("BiocManager")) {
-  install.packages("BiocManager", repos = "https://cloud.r-project.org")
-}
-
-options(repos = BiocManager::repositories(type = "both"))
-cat("Bioconductor version:", as.character(BiocManager::version()), "\n")
-
-if (install_stage %in% c("cran", "all")) {
-  install_cran_packages(cran_packages)
-}
-
-if (install_stage %in% c("bioc", "all")) {
-  install_bioc_packages(bioc_packages)
-}
-
-if (install_stage %in% c("github", "all")) {
-  for (repo in github_packages) {
-    install_github_package(repo)
+# Bioconductor and GitHub packages resolve their dependencies from the Bioconductor
+# repositories too; the CRAN stage reads CRAN only.
+if (install_stage %in% c("bioc", "github")) {
+  if (!package_present("BiocManager")) {
+    install.packages("BiocManager", repos = "https://cloud.r-project.org")
   }
+  options(repos = BiocManager::repositories(type = "both"))
+  cat("Bioconductor version:", as.character(BiocManager::version()), "\n")
 }
 
-all_required <- unique(c(cran_packages, bioc_packages, vapply(github_packages, basename, character(1))))
-required_for_stage <- unique(switch(
+switch(
   install_stage,
-  cran = cran_packages,
-  bioc = bioc_packages,
-  github = vapply(github_packages, basename, character(1)),
-  all = all_required
-))
-missing_final <- missing_packages(required_for_stage)
+  cran = install_cran_packages(stage_packages),
+  bioc = install_bioc_packages(stage_packages),
+  github = for (repo in stage_packages) install_github_package(repo)
+)
 
-if (install_stage == "all" && length(missing_final) > 0) {
-  cat("Retrying missing packages individually:", paste(missing_final, collapse = ", "), "\n")
-  for (pkg in missing_final) {
-    if (pkg %in% cran_packages) {
-      install_cran_package(pkg)
-    } else if (pkg %in% bioc_packages) {
-      install_bioc_package(pkg)
-    } else {
-      repo <- github_packages[vapply(github_packages, basename, character(1)) == pkg]
-      if (length(repo) > 0) {
-        install_github_package(repo[[1]])
-      }
-    }
-  }
-
-  missing_final <- missing_packages(all_required)
-}
-
+missing_final <- missing_packages(if (install_stage == "github") basename(stage_packages) else stage_packages)
 if (length(missing_final) > 0) {
-  stop("R package install incomplete for stage '", install_stage, "'. Missing: ", paste(missing_final, collapse = ", "))
+  stop("R package install incomplete for ", layer, " ", install_stage, ". Missing: ",
+       paste(missing_final, collapse = ", "))
 }
 
-cat("R package stage complete:", install_stage, "\n")
+cat("R package stage complete:", layer, install_stage, "\n")
