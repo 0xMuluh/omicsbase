@@ -61,23 +61,33 @@ To catch problems before you push, preview the site locally; see [Preview these 
 
 ### The engine image check {#engine-ci}
 
-The workflow `.github/workflows/engine-image.yml` runs on every pull request that touches `engine/` or `knowledge/`, and on every release tag. It builds `knowledge.db` from the pinned books in `knowledge/sources.json` and the committed help pages in `engine/knowledge/package_docs.json`, builds the engine image, runs each file in `engine/tests` inside it, and loads a few R packages as a random user in group 0, as on LUMI-K. It also extracts the help pages, vignettes and exports of the image's R packages with `scripts/build_package_knowledge.py` and uploads them as the `package-knowledge` artifact; when the R packages change, commit its two files to `engine/knowledge/`. On a pull request it pushes nothing; on a release tag it pushes the engine image (see [Make a release](#release)). The run takes about 35 minutes.
+The workflow `.github/workflows/engine-image.yml` runs on every pull request that touches `engine/` or `knowledge/`, and on every release tag, called by the Release workflow. It builds `knowledge.db` from the pinned books in `knowledge/sources.json` and the committed help pages in `engine/knowledge/package_docs.json`, builds the engine image, runs each file in `engine/tests` inside it, and loads a few R packages as a random user in group 0, as on LUMI-K. It also extracts the help pages, vignettes and exports of the image's R packages with `scripts/build_package_knowledge.py` and uploads them as the `package-knowledge` artifact; when the R packages change, commit its two files to `engine/knowledge/`. On a pull request it pushes nothing; on a release tag it pushes the engine image (see [Make a release](#release)). The run takes about 35 minutes.
 
 ### The root tests check {#root-tests-ci}
 
-The workflow `.github/workflows/root-tests.yml` runs the tests in `tests/` (see [Python tests](dev-loop.qmd#tests-python)) on every pull request that touches `tests/`, the `librechat` submodule, `deployment/`, `install.sh`, `local/`, the Reports gateway or the knowledge setup. It builds no images and takes a few minutes.
+The workflow `.github/workflows/root-tests.yml` runs the tests in `tests/` (see [Python tests](dev-loop.qmd#tests-python)) on every pull request that touches `tests/`, the `librechat` submodule, `deployment/`, `install.sh`, `local/`, the Reports gateway, the knowledge setup or the release workflows. It builds no images and takes a few minutes.
 
 ## Make a release {#release}
 
-A release is three things with the same version name, for example `2026.11.22`:
+A release is three things with the same version name, for example `2026.11.22`, or `2026.11.22.2` for a second release that day:
 
-- the images, pushed to `ghcr.io/0xmuluh/omicsbase-librechat`, `omicsbase-engine` and `omicsbase-reports` with that tag and with `latest`;
+- the images, pushed to `ghcr.io/0xmuluh/omicsbase-engine`, `omicsbase-librechat` and `omicsbase-reports` with that tag and with `latest`;
 - a Git tag on the released commit of `main`;
-- a GitHub release with notes generated from the merged pull requests.
+- a GitHub release with notes generated from the merged pull requests and the file `images.json`, which names each image with its digest:
 
-Local installs take their images by this name: `OMICSBASE_VERSION` in their `.env` is `latest` unless set to a version.
+  ```json
+  {
+    "engine": "ghcr.io/0xmuluh/omicsbase-engine:2026.11.22@sha256:...",
+    "librechat": "ghcr.io/0xmuluh/omicsbase-librechat:2026.11.22@sha256:...",
+    "reports": "ghcr.io/0xmuluh/omicsbase-reports:2026.11.22@sha256:..."
+  }
+  ```
 
-### 1. Build the images {#release-build}
+Pushing the tag makes the images and the GitHub release (`.github/workflows/release.yml`). Local installs take their images by this name: `OMICSBASE_VERSION` in their `.env` is `latest` unless set to a version.
+
+The workflow pushes with the repository's own token, so each package must let the repository write to it. The engine and Reports packages are connected to the repository already. The LibreChat package was first pushed by hand, so before the first tagged release, open its package settings on GitHub once and, under **Manage Actions access**, add `0xMuluh/omicsbase` with the **Write** role. Without it the LibreChat push is refused and no release is made.
+
+### 1. Test the images {#release-build}
 
 1. Check out the commit of `main` you want to release, with its submodules:
 
@@ -86,7 +96,7 @@ Local installs take their images by this name: `OMICSBASE_VERSION` in their `.en
    git submodule update --init --recursive
    ```
 
-2. Build the Reports and LibreChat images, as in [Build the images](dev-loop.qmd#from-source-build) and [Run the local install with your own images](dev-loop.qmd#own-images). The engine image is built in CI when you push the tag in step 3.
+2. Build the Reports and LibreChat images, as in [Build the images](dev-loop.qmd#from-source-build) and [Run the local install with your own images](dev-loop.qmd#own-images). The release workflow builds them again from the same commit when you push the tag in step 2.
 
    ```bash
    python3 scripts/build_openhands.py --context default
@@ -95,26 +105,7 @@ Local installs take their images by this name: `OMICSBASE_VERSION` in their `.en
 
 3. Test them in a local install with `OMICSBASE_VERSION=dev`, as in [Run the local install with your own images](dev-loop.qmd#own-images).
 
-### 2. Push the images {#release-push}
-
-1. Sign in to the GitHub container registry with a token that has `write:packages`:
-
-   ```bash
-   docker login ghcr.io
-   ```
-
-2. Tag and push each image with the version and with `latest`. For Reports:
-
-   ```bash
-   docker tag omicsbase-openhands:dev ghcr.io/0xmuluh/omicsbase-reports:<version>
-   docker tag omicsbase-openhands:dev ghcr.io/0xmuluh/omicsbase-reports:latest
-   docker push ghcr.io/0xmuluh/omicsbase-reports:<version>
-   docker push ghcr.io/0xmuluh/omicsbase-reports:latest
-   ```
-
-3. Do the same for `omicsbase-librechat:<commit>` as `ghcr.io/0xmuluh/omicsbase-librechat`.
-
-### 3. Tag and publish the release {#release-tag}
+### 2. Tag the release {#release-tag}
 
 1. Tag the released commit and push the tag:
 
@@ -123,17 +114,23 @@ Local installs take their images by this name: `OMICSBASE_VERSION` in their `.en
    git push origin <version>
    ```
 
-2. Create the GitHub release, with notes generated from the merged pull requests:
+2. The tag starts the Release workflow:
+
+   - the Engine image workflow builds, tests and pushes `ghcr.io/0xmuluh/omicsbase-engine:<version>` ([The engine image check](#engine-ci));
+   - LibreChat is built from the `librechat` submodule with `scripts/build_librechat.py` and pushed as `ghcr.io/0xmuluh/omicsbase-librechat:<version>`;
+   - Reports is built from the `openhands` submodule with `scripts/build_openhands.py`, on the engine image just pushed (by its digest), and pushed as `ghcr.io/0xmuluh/omicsbase-reports:<version>`;
+   - once all three are pushed, `latest` moves to them and the GitHub release is created with notes generated from the merged pull requests and with `images.json`. If you created the release by hand already, the workflow attaches `images.json` to it.
+
+   Follow it with `gh run list --workflow release.yml --limit 1`. If a job fails, `latest` stays where it was and no release is created.
+
+3. Check the release and its images:
 
    ```bash
-   gh release create <version> --target <sha> --generate-notes
+   gh release view <version>
+   gh release download <version> -p images.json -O -
    ```
 
-   `gh` prints the address of the new release.
-
-3. The tag starts the Engine image workflow, which builds, tests and pushes `ghcr.io/0xmuluh/omicsbase-engine:<version>` and `latest` in about 35 minutes. Check it with `gh run list --workflow engine-image.yml --limit 1`.
-
-### 4. Publish the docs {#release-docs}
+### 3. Publish the docs {#release-docs}
 
 1. Publish the docs for this version:
 
