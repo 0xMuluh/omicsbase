@@ -25,9 +25,9 @@ RUN python3 /tmp/entrypoint/roihu_entrypoint.py /tmp/entrypoint/upstream.sh /opt
 # One user per job: every gateway request must carry the job's session key.
 ENV OMICSBASE_GATEWAY_MODE=roihu
 # A Roihu job runs as the user and copies the image's ~/.agents into the report home at every
-# start (reports.sbatch, report_home.sh); useradd made the home 0750.
-COPY deployment/roihu/report_home.sh /opt/omicsbase/report_home.sh
-RUN chmod 755 /home/openhands /opt/omicsbase/report_home.sh
+# start (reports.sbatch, with /opt/omicsbase/report_home.sh from the base image); useradd made
+# the home 0750.
+RUN chmod 755 /home/openhands
 
 # chisel 1.12.0: checksum of the release archive (from the release's checksums file) and
 # of the binary itself.
