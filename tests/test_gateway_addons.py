@@ -225,7 +225,7 @@ def assets(tmp_path):
 
     def register(app):
         app.mount("/api/addon/static", StaticFiles(directory=str(tmp_path / "static")))
-        app.add_route("/api/addon/plain", lambda request: PlainTextResponse("plain"))
+        app.add_route("/api/addon/plain", lambda request: PlainTextResponse("plain"), methods=["GET", "OPTIONS"])
 
         @app.websocket_route("/api/addon/ws")
         async def hello(websocket):
