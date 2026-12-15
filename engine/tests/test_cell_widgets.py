@@ -70,9 +70,21 @@ class KernelScriptTests(unittest.TestCase):
         self.assertLess(script.index("if (.note_widget(x))"),
                         script.index("is.data.frame(x) && ncol(x) > 0L"))
 
-    def test_a_cell_that_captures_no_plots_captures_no_widgets(self):
-        self.assertIn("if (!.note_state$capture_plots) return(TRUE)",
-                      note_kernel.build_kernel_script(capture_plots=False))
+    def test_a_cell_that_captures_no_plots_says_why_its_widget_is_not_shown(self):
+        script = note_kernel.build_kernel_script(capture_plots=False)
+        self.assertIn("the cell runs without plot capture", script)
+
+    def test_a_page_is_built_outside_the_run_and_copied_in_only_when_whole(self):
+        script = note_kernel.build_kernel_script()
+        widget = script[script.index(".note_widget <- function"):
+                        script.index(".note_display <- function")]
+        self.assertIn("saveWidget(x, tmp,", widget)
+        self.assertLess(widget.index("if (!saved) return(TRUE)"),
+                        widget.index("file.copy(tmp, f"))
+        self.assertLess(widget.index("{0}".format(note_kernel.WIDGET_MAX_BYTES)),
+                        widget.index("file.copy(tmp, f"))
+        self.assertLess(widget.index("file.copy(tmp, f"),
+                        widget.index(".note_state$widgets <- .note_state$widgets + 1L"))
 
 
 if __name__ == "__main__":

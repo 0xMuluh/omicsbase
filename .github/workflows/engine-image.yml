@@ -121,12 +121,17 @@ jobs:
       # would be blank there.
       - name: A cell's interactive output is one self-contained page
         run: |
-          code='p <- plotly::plot_ly(x = c(1, 2, 3), y = c(2, 4, 3), type = "scatter", mode = "markers"); p'
+          # A widget whose page cannot be built comes first: it must leave no page behind and
+          # must not take the name of the plotly page after it.
+          code='htmlwidgets::createWidget("no_such_widget", list())
+          p <- plotly::plot_ly(x = c(1, 2, 3), y = c(2, 4, 3), type = "scatter", mode = "markers"); p'
           jq -n --arg code "$code" '{code: $code, thread_id: "ci-note", timeout_seconds: 600}' \
             | curl -fsS --max-time 900 -H "X-Internal-Secret: ci" -H "Content-Type: application/json" \
                 -d @- http://127.0.0.1:8001/api/execute > ci-engine/widget.json \
             || { docker logs ci-engine; exit 1; }
-          jq -e '.success == true and (.widgets | length) == 1 and .widgets[0].bytes > 100000' \
+          jq -e '.success == true and (.widgets | length) == 1 and .widgets[0].bytes > 100000
+                 and .widgets[0].file == "widget_001.html"
+                 and (.stdout | contains("could not be saved as one page"))' \
             ci-engine/widget.json >/dev/null || { cat ci-engine/widget.json; exit 1; }
           page=ci-engine/projects/ci-note/$(jq -r '.engine_run_dir' ci-engine/widget.json)/widgets/widget_001.html
           grep -qE '(src|href)="https?://' "$page" && { echo "the page loads from another origin"; exit 1; }

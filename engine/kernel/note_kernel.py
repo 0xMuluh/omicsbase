@@ -251,25 +251,35 @@ for (.note_p in .note_attached) tryCatch(
 # tries to open a browser, which the note has no use for.
 .note_widget <- function(x) {{
   if (!inherits(x, 'htmlwidget')) return(FALSE)
-  if (!.note_state$capture_plots) return(TRUE)
+  if (!.note_state$capture_plots) {{
+    .note_log(sprintf('[note] This %s output is not shown: the cell runs without plot capture.\n',
+      class(x)[1]))
+    return(TRUE)
+  }}
   f <- file.path(.note_state$widgets_dir,
     sprintf('widget_%03d.html', .note_state$widgets + 1L))
+  # Written outside the run first, so a page that fails halfway is never listed as an output.
+  tmp <- tempfile('widget_', fileext = '.html')
+  on.exit(unlink(c(tmp, paste0(tools::file_path_sans_ext(tmp), '_files')), recursive = TRUE),
+    add = TRUE)
   saved <- tryCatch({{
-    htmlwidgets::saveWidget(x, f, selfcontained = TRUE, title = class(x)[1])
+    htmlwidgets::saveWidget(x, tmp, selfcontained = TRUE, title = class(x)[1])
     TRUE
   }}, error = function(e) {{
     .note_log(paste0('[note] This interactive output could not be saved as one page: ',
       conditionMessage(e), '\n'))
     FALSE
   }})
-  # saveWidget leaves its library folder behind when it cannot inline it.
-  unlink(paste0(tools::file_path_sans_ext(f), '_files'), recursive = TRUE)
   if (!saved) return(TRUE)
-  size <- file.size(f)
+  size <- file.size(tmp)
   if (is.na(size) || size > {widget_max_bytes}) {{
-    unlink(f)
     .note_log(sprintf(paste('[note] This interactive output is %.0f MB, more than a note shows;',
       'plot fewer points, or save it yourself with htmlwidgets::saveWidget().\n'), size / 1e6))
+    return(TRUE)
+  }}
+  if (!file.copy(tmp, f, overwrite = TRUE)) {{
+    unlink(f)
+    .note_log('[note] This interactive output could not be kept in the run.\n')
     return(TRUE)
   }}
   .note_state$widgets <- .note_state$widgets + 1L
