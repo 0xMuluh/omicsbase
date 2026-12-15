@@ -121,10 +121,14 @@ jobs:
       # would be blank there.
       - name: A cell's interactive output is one self-contained page
         run: |
-          # A widget whose page cannot be built comes first: it must leave no page behind and
-          # must not take the name of the plotly page after it.
-          code='htmlwidgets::createWidget("broken", list(), dependencies = list(htmltools::htmlDependency("missing", "1", src = "/nonexistent", script = "missing.js")))
-          p <- plotly::plot_ly(x = c(1, 2, 3), y = c(2, 4, 3), type = "scatter", mode = "markers"); p'
+          # A real widget whose page fails at pandoc, after htmlwidgets has written the page it
+          # inlines (its library is a link nothing answers), comes first: it must leave no page
+          # behind and must not take the name of the plotly page after it.
+          code='p <- plotly::plot_ly(x = c(1, 2, 3), y = c(2, 4, 3), type = "scatter", mode = "markers")
+          broken <- p
+          broken$dependencies <- c(broken$dependencies, list(htmltools::htmlDependency("unreachable", "1", src = c(href = "http://127.0.0.1:9/"), script = "missing.js")))
+          broken
+          p'
           jq -n --arg code "$code" '{code: $code, thread_id: "ci-note", timeout_seconds: 600}' \
             | curl -fsS --max-time 900 -H "X-Internal-Secret: ci" -H "Content-Type: application/json" \
                 -d @- http://127.0.0.1:8001/api/execute > ci-engine/widget.json \
@@ -133,6 +137,8 @@ jobs:
                  and .widgets[0].file == "widget_001.html"
                  and (.stdout | contains("could not be saved as one page"))' \
             ci-engine/widget.json >/dev/null || { cat ci-engine/widget.json; exit 1; }
+          left=$(ls ci-engine/projects/ci-note/$(jq -r '.engine_run_dir' ci-engine/widget.json)/widgets)
+          [ "$left" = widget_001.html ] || { echo "the run's widgets folder holds: $left"; exit 1; }
           page=ci-engine/projects/ci-note/$(jq -r '.engine_run_dir' ci-engine/widget.json)/widgets/widget_001.html
           grep -qE '(src|href)="https?://' "$page" && { echo "the page loads from another origin"; exit 1; }
           grep -q 'Plotly' "$page" || { echo "the page carries no plotly code"; exit 1; }
