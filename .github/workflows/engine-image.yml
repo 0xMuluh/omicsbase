@@ -139,7 +139,11 @@ jobs:
           left=$(ls ci-engine/projects/ci-note/$(jq -r '.engine_run_dir' ci-engine/widget.json)/widgets)
           [ "$left" = widget_001.html ] || { echo "the run's widgets folder holds: $left"; exit 1; }
           page=ci-engine/projects/ci-note/$(jq -r '.engine_run_dir' ci-engine/widget.json)/widgets/widget_001.html
-          grep -qE '(src|href)="https?://' "$page" && { echo "the page loads from another origin"; exit 1; }
+          # A script or stylesheet it would fetch; plotly's own code links to its site in text.
+          grep -qE '<(script|link)[^>]*(src|href)="?https?://' "$page" \
+            && { echo "the page loads from another origin"; exit 1; }
+          jq -e '.stdout | contains("still loads a library") | not' ci-engine/widget.json >/dev/null \
+            || { echo "the kernel flagged the page as loading from the network"; exit 1; }
           grep -q 'Plotly' "$page" || { echo "the page carries no plotly code"; exit 1; }
           docker rm -f ci-engine >/dev/null
       # Notes quote these packages' versions in methods text, so they must be the current
