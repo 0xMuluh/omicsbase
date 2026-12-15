@@ -9,7 +9,7 @@
 # The folders the last start copied, listed in <report home>/.agents/.omicsbase-image, are
 # removed. Then, unless OMICSBASE_ADDONS_DISABLED=1, the image's ~/.agents/skills and its plugin
 # folders (OMICSBASE_PLUGINS_DIR) are copied in and listed again. The agent server loads both
-# from ~/.agents in every conversation (openhands-sdk 1.68.0, openhands/sdk/plugin/discovery.py:32-35
+# from ~/.agents in every conversation (openhands-sdk 1.69.0, openhands/sdk/plugin/discovery.py:32-35
 # and openhands/sdk/skills/skill.py:955-956). A folder the user already has under that name stays.
 # The agent can write the home, so only list lines of the form skills/<name> or plugins/<name>
 # are used, and a symbolic link in place of .agents, .agents/skills or .agents/plugins stops
