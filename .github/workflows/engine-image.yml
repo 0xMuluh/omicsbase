@@ -123,7 +123,7 @@ jobs:
         run: |
           # A widget whose page cannot be built comes first: it must leave no page behind and
           # must not take the name of the plotly page after it.
-          code='htmlwidgets::createWidget("no_such_widget", list())
+          code='htmlwidgets::createWidget("broken", list(), dependencies = list(htmltools::htmlDependency("missing", "1", src = "/nonexistent", script = "missing.js")))
           p <- plotly::plot_ly(x = c(1, 2, 3), y = c(2, 4, 3), type = "scatter", mode = "markers"); p'
           jq -n --arg code "$code" '{code: $code, thread_id: "ci-note", timeout_seconds: 600}' \
             | curl -fsS --max-time 900 -H "X-Internal-Secret: ci" -H "Content-Type: application/json" \
