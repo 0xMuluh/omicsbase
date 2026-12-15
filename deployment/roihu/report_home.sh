@@ -16,7 +16,9 @@
 # of a name copied earlier in this start is left out with a message. The agent can write the
 # home, so the list is not trusted to say what came from the image: a folder of the home with
 # the name of one copied here is replaced, so an edited copy whose list line was removed is
-# put right at the next start, and the other folders of the home stay. Only list lines of the
+# put right at the next start. The replaced folder, which may be the user's own, is moved to
+# .agents/.replaced/<skills|plugins>/<name>.replaced-<UTC time>, where the agent server does not
+# load it, and the other folders of the home stay. Only list lines of the
 # form skills/<name> or plugins/<name> are used, only folders with such names are copied, a
 # folder that is or holds a symbolic link is left out, and a symbolic link in place of
 # .agents, .agents/skills or .agents/plugins stops the step.
@@ -63,8 +65,15 @@ add() {
     return
   fi
   if [ -e "$target" ] || [ -L "$target" ]; then
-    echo "Add-on folder $1 replaces $2/${1##*/} of the report home." >&2
-    rm -rf "$target"
+    # It may be the user's own folder, so it is kept, out of the folders the agent loads.
+    aside=$agents/.replaced/$2/${1##*/}.replaced-$(date -u +%Y%m%dT%H%M%SZ)
+    [ -e "$aside" ] && aside=$aside-$$
+    if mkdir -p "$agents/.replaced/$2" && mv "$target" "$aside"; then
+      echo "Add-on folder $1 replaces $2/${1##*/} of the report home, which is kept as .agents/${aside#"$agents"/}." >&2
+    else
+      echo "Add-on folder $1 is left out: $2/${1##*/} of the report home could not be moved aside." >&2
+      return
+    fi
   fi
   added="$added$2/${1##*/}
 "

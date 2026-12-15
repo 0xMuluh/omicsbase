@@ -73,7 +73,10 @@ def test_a_home_folder_with_the_name_of_an_image_folder_is_replaced(tmp_path, im
     assert result.returncode == 0
     assert (home / ".agents" / "skills" / "report-writing" / "SKILL.md").read_text() == "v1"
     assert not (home / ".agents" / "skills" / "report-writing" / "extra.md").exists()
-    assert "replaces skills/report-writing of the report home" in result.stderr
+    assert "replaces skills/report-writing of the report home, which is kept as .agents/.replaced/skills/report-writing.replaced-" in result.stderr
+    kept = list((home / ".agents" / ".replaced" / "skills").glob("report-writing.replaced-*"))
+    assert len(kept) == 1 and (kept[0] / "extra.md").read_text() == "mine"
+    assert (kept[0] / "SKILL.md").read_text() == "mine"
     assert (home / ".agents" / ".omicsbase-image").read_text().split() == ["skills/report-writing", "plugins/audit"]
 
 
@@ -90,6 +93,7 @@ def test_an_edited_copy_whose_list_line_was_removed_is_put_right_at_the_next_sta
     assert sync_lists(home, image, skills, plugins).returncode == 0
     assert (agents / "skills" / "qc" / "SKILL.md").read_text() == "qc"
     assert not (agents / "plugins" / "lab" / "hook.sh").exists()
+    assert [p.name.split(".replaced-")[0] for p in sorted((agents / ".replaced" / "skills").iterdir())] == ["qc"]
     assert (agents / ".omicsbase-image").read_text().split() == [
         "skills/report-writing", "skills/qc", "plugins/audit", "plugins/lab"]
 
