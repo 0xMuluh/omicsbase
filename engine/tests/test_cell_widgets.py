@@ -74,6 +74,10 @@ class KernelScriptTests(unittest.TestCase):
         script = note_kernel.build_kernel_script(capture_plots=False)
         self.assertIn("the cell runs without plot capture", script)
 
+    def test_a_page_that_still_loads_from_the_network_is_flagged(self):
+        script = note_kernel.build_kernel_script()
+        self.assertIn("still loads a library from the network", script)
+
     def test_a_page_is_built_outside_the_run_and_copied_in_only_when_whole(self):
         script = note_kernel.build_kernel_script()
         widget = script[script.index(".note_widget <- function"):

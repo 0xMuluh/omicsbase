@@ -121,13 +121,12 @@ jobs:
       # would be blank there.
       - name: A cell's interactive output is one self-contained page
         run: |
-          # A real widget whose page fails at pandoc, after htmlwidgets has written the page it
-          # inlines (its library is a link nothing answers), comes first: it must leave no page
-          # behind and must not take the name of the plotly page after it.
+          # The second widget fails at pandoc, after htmlwidgets has written the page pandoc was to
+          # inline (forced: pandoc itself only warns about a library it cannot fetch). It is the
+          # last one, so a page it left would stay in the run: there must be none.
           code='p <- plotly::plot_ly(x = c(1, 2, 3), y = c(2, 4, 3), type = "scatter", mode = "markers")
-          broken <- p
-          broken$dependencies <- c(broken$dependencies, list(htmltools::htmlDependency("unreachable", "1", src = c(href = "http://127.0.0.1:9/"), script = "missing.js")))
-          broken
+          p
+          assignInNamespace("pandoc_self_contained_html", function(...) stop("pandoc failed"), "htmlwidgets")
           p'
           jq -n --arg code "$code" '{code: $code, thread_id: "ci-note", timeout_seconds: 600}' \
             | curl -fsS --max-time 900 -H "X-Internal-Secret: ci" -H "Content-Type: application/json" \

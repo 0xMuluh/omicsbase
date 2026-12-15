@@ -277,6 +277,12 @@ for (.note_p in .note_attached) tryCatch(
       'plot fewer points, or save it yourself with htmlwidgets::saveWidget().\n'), size / 1e6))
     return(TRUE)
   }}
+  # pandoc only warns when it cannot inline a library; the note's frame loads nothing, so say so.
+  page <- readChar(tmp, size, useBytes = TRUE)
+  if (grepl('<(script|link)[^>]*(src|href)=.?https?://', page, perl = TRUE, useBytes = TRUE)) {{
+    .note_log(paste('[note] This interactive output still loads a library from the network,',
+      'which the note does not allow, so it may show blank.\n'))
+  }}
   if (!file.copy(tmp, f, overwrite = TRUE)) {{
     unlink(f)
     .note_log('[note] This interactive output could not be kept in the run.\n')
