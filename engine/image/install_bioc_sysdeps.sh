@@ -151,13 +151,15 @@ apt-get install -y --no-install-recommends \
 
 ## During the image build, use master.bioconductor.org rather than the
 ## CloudFront-cached bioconductor.org, which can lag behind for hours around
-## releases. Scoped to this script; runtime defaults are unchanged.
+## releases, and CRAN from build-repos.R next to this script. Scoped to this
+## script; runtime defaults are unchanged.
 export BIOCONDUCTOR_CONFIG_FILE="https://master.bioconductor.org/config.yaml"
 BUILD_RPROFILE=$(mktemp --suffix=.Rprofile)
-echo 'options(BioC_mirror = "https://master.bioconductor.org")' > "$BUILD_RPROFILE"
+cat "$(dirname "$0")/build-repos.R" > "$BUILD_RPROFILE"
+echo 'options(BioC_mirror = "https://master.bioconductor.org")' >> "$BUILD_RPROFILE"
 export R_PROFILE_USER="$BUILD_RPROFILE"
 
-Rscript -e 'install.packages("BiocManager", repos="https://cran.rstudio.com")'
+Rscript -e 'install.packages("BiocManager")'
 Rscript -e "BiocManager::install(version='$BIOC_VERSION', update=TRUE, ask=FALSE)"
 Rscript -e "BiocManager::install(c('devtools'))"
 

@@ -51,7 +51,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libcairo2-dev \
   && rm -rf /var/lib/apt/lists/*
 
-COPY image/r-package-list.R image/r-packages.R /tmp/r/
+COPY image/build-repos.R image/r-package-list.R image/r-packages.R /tmp/r/
 RUN Rscript /tmp/r/r-packages.R base cran && rm -rf /tmp/r
 
 # Quarto renders the notes' reports (the /api/projects/<id>/render endpoint). Its pandoc
