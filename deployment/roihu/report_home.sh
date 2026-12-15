@@ -12,11 +12,14 @@
 # the plugin folders in OMICSBASE_PLUGINS_DIR (default /opt/omicsbase/plugins). Both variables
 # take a colon-separated list of folders, read in order. The agent server loads skills and
 # plugins from ~/.agents in every conversation (openhands-sdk 1.69.0, openhands/sdk/plugin/discovery.py:32-35
-# and openhands/sdk/skills/skill.py:955-956). A name already in the report home, the user's
-# own folder or one copied earlier in this start, stays; a later folder of that name is left
-# out with a message. The agent can write the home, so only list lines of the form
-# skills/<name> or plugins/<name> are used, only folders with such names are copied, and a
-# symbolic link in place of .agents, .agents/skills or .agents/plugins stops the step.
+# and openhands/sdk/skills/skill.py:955-956). The first folder of a name wins: a later folder
+# of a name copied earlier in this start is left out with a message. The agent can write the
+# home, so the list is not trusted to say what came from the image: a folder of the home with
+# the name of one copied here is replaced, so an edited copy whose list line was removed is
+# put right at the next start, and the other folders of the home stay. Only list lines of the
+# form skills/<name> or plugins/<name> are used, only folders with such names are copied, a
+# folder that is or holds a symbolic link is left out, and a symbolic link in place of
+# .agents, .agents/skills or .agents/plugins stops the step.
 set -u
 agents=$1/.agents
 image_home=$2
@@ -37,18 +40,34 @@ fi
 rm -f "$list"
 [ "${OMICSBASE_ADDONS_DISABLED:-}" = 1 ] && exit 0
 
+# The kind/name pairs copied, or already in place, in this start, one per line.
+added=
 add() {
   target=$agents/$2/${1##*/}
-  # The image home's own skills, when the report home is the image home.
-  [ "$1" = "$target" ] && return
   if ! printf '%s\n' "${1##*/}" | grep -qxE "$name"; then
     echo "Add-on folder $1 is left out: its name may hold only letters, digits, '.', '_' and '-'." >&2
     return
   fi
-  if [ -e "$target" ] || [ -L "$target" ]; then
-    echo "Add-on folder $1 is left out: $2/${1##*/} is already in the report home." >&2
+  if printf '%s' "$added" | grep -qxF "$2/${1##*/}"; then
+    echo "Add-on folder $1 is left out: an earlier folder gave $2/${1##*/}." >&2
     return
   fi
+  # The image home's own skills, when the report home is the image home.
+  if [ "$1" = "$target" ]; then
+    added="$added$2/${1##*/}
+"
+    return
+  fi
+  if [ -L "$1" ] || [ -n "$(find "$1" -type l -print 2>/dev/null | head -n 1)" ]; then
+    echo "Add-on folder $1 is left out: it is or holds a symbolic link." >&2
+    return
+  fi
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    echo "Add-on folder $1 replaces $2/${1##*/} of the report home." >&2
+    rm -rf "$target"
+  fi
+  added="$added$2/${1##*/}
+"
   mkdir -p "$agents/$2" && cp -a "$1" "$agents/$2/" && echo "$2/${1##*/}" >> "$list" \
     || { echo "Add-on folder $1 could not be copied into the report home; it is left out." >&2
          rm -rf "$target"; }
