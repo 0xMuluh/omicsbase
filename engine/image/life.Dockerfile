@@ -30,8 +30,8 @@ ENV BIOCONDUCTOR_VERSION=3.24 \
 
 # Bioconductor's system dependencies and its own setup (BiocManager, devtools and a
 # single-threaded preprocessCore), as in bioconductor/bioconductor_docker:RELEASE_3_24.
-COPY image/install_bioc_sysdeps.sh /tmp/install_bioc_sysdeps.sh
-RUN bash /tmp/install_bioc_sysdeps.sh "$BIOCONDUCTOR_VERSION" && rm /tmp/install_bioc_sysdeps.sh
+COPY image/install_bioc_sysdeps.sh image/build-repos.R /tmp/bioc/
+RUN bash /tmp/bioc/install_bioc_sysdeps.sh "$BIOCONDUCTOR_VERSION" && rm -rf /tmp/bioc
 
 # Libraries the life-sciences R packages build against and load at run time, and the
 # programs ips and phangorn call (MAFFT, IQ-TREE).
@@ -52,7 +52,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # The licence guard, in R's system profile, which R runs even with --vanilla (notes start
 # R that way). It goes in before the packages, so a package that needs a restricted one
 # fails this build.
-COPY image/r-package-list.R image/r-packages.R image/licence-guard.R /tmp/r/
+COPY image/build-repos.R image/r-package-list.R image/r-packages.R image/licence-guard.R /tmp/r/
 RUN Rscript -e 'source("/tmp/r/r-package-list.R"); writeLines(licence_restricted, file.path(R.home("etc"), "omicsbase-restricted-packages"))' \
   && { echo; cat /tmp/r/licence-guard.R; } >> "$(R RHOME)/library/base/R/Rprofile"
 

@@ -10,7 +10,7 @@ ARG LIFE_IMAGE=omicsbase-life:dev
 FROM ${LIFE_IMAGE}
 
 # Without the list of restricted packages the licence guard does nothing.
-COPY image/r-package-list.R image/r-packages.R /tmp/r/
+COPY image/build-repos.R image/r-package-list.R image/r-packages.R /tmp/r/
 RUN rm "$(R RHOME)/etc/omicsbase-restricted-packages" \
   && Rscript /tmp/r/r-packages.R academic bioc
 # CI passes its GitHub token, so the GitHub API does not refuse a shared runner address.
