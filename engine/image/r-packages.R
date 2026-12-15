@@ -8,8 +8,7 @@
 options(
   Ncpus = min(4L, max(1L, parallel::detectCores(logical = TRUE) - 1L)),
   BIOCONDUCTOR_USE_CONTAINER_REPOSITORY = FALSE,
-  BioC_mirror = "https://packagemanager.posit.co/bioconductor/__linux__/resolute/latest",
-  repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/resolute/latest")
+  BioC_mirror = "https://packagemanager.posit.co/bioconductor/__linux__/resolute/latest"
 )
 
 script_args <- commandArgs(trailingOnly = FALSE)
@@ -20,6 +19,7 @@ script_dir <- if (length(script_file_arg) > 0) {
   getwd()
 }
 
+source(file.path(script_dir, "build-repos.R"), local = TRUE)
 source(file.path(script_dir, "r-package-list.R"), local = TRUE)
 
 args <- commandArgs(trailingOnly = TRUE)
@@ -42,7 +42,7 @@ package_present <- function(pkg) {
 }
 
 runtime_dependencies <- NA
-cran_repo <- "https://packagemanager.posit.co/cran/__linux__/resolute/latest"
+cran_repo <- getOption("repos")[["CRAN"]]
 
 missing_packages <- function(packages) {
   packages[!vapply(packages, package_present, logical(1))]
@@ -170,7 +170,7 @@ install_github_package <- function(repo) {
 # repositories too; the CRAN stage reads CRAN only.
 if (install_stage %in% c("bioc", "github")) {
   if (!package_present("BiocManager")) {
-    install.packages("BiocManager", repos = "https://cloud.r-project.org")
+    install.packages("BiocManager", repos = cran_repo)
   }
   options(repos = BiocManager::repositories(type = "both"))
   cat("Bioconductor version:", as.character(BiocManager::version()), "\n")
