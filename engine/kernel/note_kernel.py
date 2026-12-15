@@ -62,6 +62,10 @@ WORKSPACE_OBJECTS_RELATIVE_PATH = Path(".omicsbase") / "note-kernel" / "workspac
 WORKSPACE_BAD_SUFFIX = ".bad-"
 CONSOLE_FILE_NAME = ".note_console.txt"
 EVENTS_FILE_NAME = ".note_events.jsonl"
+# An interactive output (plotly, DT, any htmlwidget) is kept as one self-contained HTML page in
+# the run's widgets/ folder. A page larger than this is dropped with a message: it is the note's
+# browser that would have to hold it, and a figure of millions of points is a static one.
+WIDGET_MAX_BYTES = int(float(os.environ.get("NOTE_WIDGET_MAX_MB", "25")) * 1_000_000)
 
 _R_DEFAULT_ATTACHED = ("base", "stats", "graphics", "grDevices", "utils", "datasets", "methods")
 
@@ -230,18 +234,53 @@ for (.note_p in .note_attached) tryCatch(
   if (nzchar(kept)) .note_emit('text', content = kept)
   invisible(NULL)
 }}
-.note_emit <- function(type, ..., .path = NULL, .rows = NULL, .cols = NULL) {{
+.note_emit <- function(type, ..., .path = NULL, .rows = NULL, .cols = NULL, .bytes = NULL) {{
   .note_state$seq <- .note_state$seq + 1L
   rec <- c(list(seq = .note_state$seq, type = type), list(...))
   if (!is.null(.path)) rec$path <- .path
   if (!is.null(.rows)) rec$rows <- .rows
   if (!is.null(.cols)) rec$cols <- .cols
+  if (!is.null(.bytes)) rec$bytes <- .bytes
   base::writeLines(jsonlite::toJSON(rec, auto_unbox = TRUE, null = 'null'), .note_state$ev_con)
   flush(.note_state$ev_con)
   invisible(NULL)
 }}
+# An interactive output: plotly, DT and every other htmlwidget, saved as one self-contained
+# page the note shows under the cell. Always answers TRUE for a widget, failures included, so
+# print.htmlwidget never runs: in a non-interactive session it writes a temporary page and
+# tries to open a browser, which the note has no use for.
+.note_widget <- function(x) {{
+  if (!inherits(x, 'htmlwidget')) return(FALSE)
+  if (!.note_state$capture_plots) return(TRUE)
+  f <- file.path(.note_state$widgets_dir,
+    sprintf('widget_%03d.html', .note_state$widgets + 1L))
+  saved <- tryCatch({{
+    htmlwidgets::saveWidget(x, f, selfcontained = TRUE, title = class(x)[1])
+    TRUE
+  }}, error = function(e) {{
+    .note_log(paste0('[note] This interactive output could not be saved as one page: ',
+      conditionMessage(e), '\n'))
+    FALSE
+  }})
+  # saveWidget leaves its library folder behind when it cannot inline it.
+  unlink(paste0(tools::file_path_sans_ext(f), '_files'), recursive = TRUE)
+  if (!saved) return(TRUE)
+  size <- file.size(f)
+  if (is.na(size) || size > {widget_max_bytes}) {{
+    unlink(f)
+    .note_log(sprintf(paste('[note] This interactive output is %.0f MB, more than a note shows;',
+      'plot fewer points, or save it yourself with htmlwidgets::saveWidget().\n'), size / 1e6))
+    return(TRUE)
+  }}
+  .note_state$widgets <- .note_state$widgets + 1L
+  .note_log(sprintf('[interactive: %s]\n', class(x)[1]))
+  .note_emit('widget', .path = f, .bytes = size)
+  TRUE
+}}
 .note_display <- function(x, ...) {{
-  if (is.data.frame(x) && ncol(x) > 0L) {{
+  if (.note_widget(x)) {{
+    invisible(x)
+  }} else if (is.data.frame(x) && ncol(x) > 0L) {{
     .note_state$tables <- .note_state$tables + 1L
     f <- file.path(.note_state$tables_dir, sprintf('table_%03d.csv', .note_state$tables))
     write.csv(as.data.frame(x), f, row.names = FALSE)
@@ -329,15 +368,18 @@ rm(.note_search)
   run_dir <- file.path(.note_root, run_dir)
   .note_state$plots_dir <- file.path(run_dir, 'plots')
   .note_state$tables_dir <- file.path(run_dir, 'tables')
+  .note_state$widgets_dir <- file.path(run_dir, 'widgets')
   .note_state$seq <- 0L
   .note_state$plots <- 0L
   .note_state$tables <- 0L
+  .note_state$widgets <- 0L
   .note_state$bytes <- 0
   .note_state$truncated <- FALSE
   .note_state$capture_plots <- {capture_plots}
   .note_state$quiet <- {quiet}
   dir.create(.note_state$plots_dir, showWarnings = FALSE, recursive = TRUE)
   dir.create(.note_state$tables_dir, showWarnings = FALSE, recursive = TRUE)
+  dir.create(.note_state$widgets_dir, showWarnings = FALSE, recursive = TRUE)
   file.create(file.path(run_dir, {console_name_q}))
   file.create(file.path(run_dir, {events_name_q}))
   .note_state$con <- file(file.path(run_dir, {console_name_q}), open = 'a')
@@ -381,7 +423,9 @@ rm(.note_search)
           }},
           value = function(x, visible) {{
             if (!visible) return(invisible(NULL))
-            if (is.data.frame(x) && ncol(x) > 0L) {{
+            if (.note_widget(x)) {{
+              invisible(NULL)
+            }} else if (is.data.frame(x) && ncol(x) > 0L) {{
               .note_display(x)
             }} else {{
               .note_text(paste0(paste0(capture.output(base::print(x)), collapse = '\n'), '\n'))
@@ -494,6 +538,7 @@ def build_kernel_script(
         done_prefix_q=q(DONE_PREFIX),
         poll_interval=POLL_INTERVAL,
         console_max_bytes=CONSOLE_MAX_BYTES,
+        widget_max_bytes=WIDGET_MAX_BYTES,
         save_max_bytes=SAVE_AFTER_CELL_MAX_BYTES,
     )
 
