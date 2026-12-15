@@ -8,8 +8,7 @@
 options(
   Ncpus = min(4L, max(1L, parallel::detectCores(logical = TRUE) - 1L)),
   BIOCONDUCTOR_USE_CONTAINER_REPOSITORY = FALSE,
-  BioC_mirror = "https://packagemanager.posit.co/bioconductor/__linux__/resolute/latest",
-  repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/resolute/latest")
+  BioC_mirror = "https://packagemanager.posit.co/bioconductor/__linux__/resolute/latest"
 )
 
 script_args <- commandArgs(trailingOnly = FALSE)
@@ -20,6 +19,7 @@ script_dir <- if (length(script_file_arg) > 0) {
   getwd()
 }
 
+source(file.path(script_dir, "build-repos.R"), local = TRUE)
 source(file.path(script_dir, "r-package-list.R"), local = TRUE)
 
 args <- commandArgs(trailingOnly = TRUE)
@@ -42,22 +42,7 @@ package_present <- function(pkg) {
 }
 
 runtime_dependencies <- NA
-cran_repo <- "https://packagemanager.posit.co/cran/__linux__/resolute/latest"
-
-# CRAN packages held at an earlier snapshot of the same repository. BH 1.93.0-1 (15 Dec 2026)
-# breaks the source builds of BiocParallel and cytolib; drop the hold once both build with it.
-held_cran <- c(BH = "https://packagemanager.posit.co/cran/__linux__/resolute/2026-12-14")
-
-# Installed before any stage, so that no later install pulls in the newer version as a
-# dependency (install.packages only adds missing dependencies).
-install_held_packages <- function() {
-  for (pkg in names(held_cran)) {
-    if (!package_present(pkg)) {
-      cat("Installing held CRAN package:", pkg, "from", held_cran[[pkg]], "\n")
-      install.packages(pkg, repos = held_cran[[pkg]], dependencies = runtime_dependencies)
-    }
-  }
-}
+cran_repo <- getOption("repos")[["CRAN"]]
 
 missing_packages <- function(packages) {
   packages[!vapply(packages, package_present, logical(1))]
@@ -185,13 +170,11 @@ install_github_package <- function(repo) {
 # repositories too; the CRAN stage reads CRAN only.
 if (install_stage %in% c("bioc", "github")) {
   if (!package_present("BiocManager")) {
-    install.packages("BiocManager", repos = "https://cloud.r-project.org")
+    install.packages("BiocManager", repos = cran_repo)
   }
   options(repos = BiocManager::repositories(type = "both"))
   cat("Bioconductor version:", as.character(BiocManager::version()), "\n")
 }
-
-install_held_packages()
 
 switch(
   install_stage,
