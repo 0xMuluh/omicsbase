@@ -7,17 +7,21 @@
 #   report_home.sh <report home> <image home>
 #
 # The folders the last start copied, listed in <report home>/.agents/.omicsbase-image, are
-# removed. Then, unless OMICSBASE_ADDONS_DISABLED=1, the image's ~/.agents/skills and its plugin
-# folders (OMICSBASE_PLUGINS_DIR) are copied in and listed again. The agent server loads both
-# from ~/.agents in every conversation (openhands-sdk 1.69.0, openhands/sdk/plugin/discovery.py:32-35
-# and openhands/sdk/skills/skill.py:955-956). A folder the user already has under that name stays.
-# The agent can write the home, so only list lines of the form skills/<name> or plugins/<name>
-# are used, and a symbolic link in place of .agents, .agents/skills or .agents/plugins stops
-# the step.
+# removed. Then, unless OMICSBASE_ADDONS_DISABLED=1, these are copied in and listed again:
+# the image's ~/.agents/skills, the skill folders (with a SKILL.md) in OMICSBASE_SKILLS_DIR, and
+# the plugin folders in OMICSBASE_PLUGINS_DIR (default /opt/omicsbase/plugins). Both variables
+# take a colon-separated list of folders, read in order. The agent server loads skills and
+# plugins from ~/.agents in every conversation (openhands-sdk 1.69.0, openhands/sdk/plugin/discovery.py:32-35
+# and openhands/sdk/skills/skill.py:955-956). A name already in the report home, the user's
+# own folder or one copied earlier in this start, stays; a later folder of that name is left
+# out with a message. The agent can write the home, so only list lines of the form
+# skills/<name> or plugins/<name> are used, only folders with such names are copied, and a
+# symbolic link in place of .agents, .agents/skills or .agents/plugins stops the step.
 set -u
 agents=$1/.agents
 image_home=$2
 list=$agents/.omicsbase-image
+name='[A-Za-z0-9_][A-Za-z0-9._-]*'
 
 for d in "$agents" "$agents/skills" "$agents/plugins"; do
   if [ -L "$d" ]; then
@@ -26,7 +30,7 @@ for d in "$agents" "$agents/skills" "$agents/plugins"; do
   fi
 done
 if [ -f "$list" ]; then
-  grep -xE '(skills|plugins)/[A-Za-z0-9_][A-Za-z0-9._-]*' "$list" | while read -r d; do
+  grep -xE "(skills|plugins)/$name" "$list" | while read -r d; do
     rm -rf "$agents/$d"
   done
 fi
@@ -34,14 +38,32 @@ rm -f "$list"
 [ "${OMICSBASE_ADDONS_DISABLED:-}" = 1 ] && exit 0
 
 add() {
-  [ -e "$agents/$2/${1##*/}" ] && return
+  target=$agents/$2/${1##*/}
+  # The image home's own skills, when the report home is the image home.
+  [ "$1" = "$target" ] && return
+  if ! printf '%s\n' "${1##*/}" | grep -qxE "$name"; then
+    echo "Add-on folder $1 is left out: its name may hold only letters, digits, '.', '_' and '-'." >&2
+    return
+  fi
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    echo "Add-on folder $1 is left out: $2/${1##*/} is already in the report home." >&2
+    return
+  fi
   mkdir -p "$agents/$2" && cp -a "$1" "$agents/$2/" && echo "$2/${1##*/}" >> "$list" \
     || { echo "Add-on folder $1 could not be copied into the report home; it is left out." >&2
-         rm -rf "$agents/$2/${1##*/}"; }
+         rm -rf "$target"; }
 }
 for s in "$image_home"/.agents/skills/*; do
   if [ -e "$s" ]; then add "$s" skills; fi
 done
-for p in "${OMICSBASE_PLUGINS_DIR:-/opt/omicsbase/plugins}"/*; do
-  if [ -f "$p/.claude-plugin/plugin.json" ] || [ -f "$p/.plugin/plugin.json" ]; then add "$p" plugins; fi
+IFS=:
+for dir in ${OMICSBASE_SKILLS_DIR:-}; do
+  for s in "$dir"/*; do
+    if [ -f "$s/SKILL.md" ]; then add "$s" skills; fi
+  done
+done
+for dir in ${OMICSBASE_PLUGINS_DIR:-/opt/omicsbase/plugins}; do
+  for p in "$dir"/*; do
+    if [ -f "$p/.claude-plugin/plugin.json" ] || [ -f "$p/.plugin/plugin.json" ]; then add "$p" plugins; fi
+  done
 done

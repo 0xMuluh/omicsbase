@@ -161,3 +161,85 @@ def test_the_image_home_itself_gets_the_plugins_and_keeps_its_skills(tmp_path, i
     assert not (agents / "plugins" / "audit").exists()
     assert not (agents / ".omicsbase-image").exists()
     assert (agents / "skills" / "report-writing" / "SKILL.md").read_text() == "v1"
+
+
+def site_folders(tmp_path):
+    """A second plugins folder and a skills folder, as an install adds them."""
+    skills = tmp_path / "site-skills"
+    (skills / "qc").mkdir(parents=True)
+    (skills / "qc" / "SKILL.md").write_text("qc")
+    (skills / "report-writing").mkdir()
+    (skills / "report-writing" / "SKILL.md").write_text("site")
+    (skills / "no-skill-md").mkdir()
+    (skills / "bad name").mkdir()
+    (skills / "bad name" / "SKILL.md").write_text("x")
+    plugins = tmp_path / "site-plugins"
+    plugin(plugins / "lab")
+    plugin(plugins / "audit")
+    return skills, plugins
+
+
+def sync_lists(home, image, skills, plugins):
+    image_home, image_plugins = image
+    env = {**os.environ, "OMICSBASE_PLUGINS_DIR": f"{image_plugins}:{plugins}",
+           "OMICSBASE_SKILLS_DIR": f"{skills}:{skills.parent / 'missing'}"}
+    env.pop("OMICSBASE_ADDONS_DISABLED", None)
+    return subprocess.run(["sh", str(SCRIPT), str(home), str(image_home)], env=env,
+                          capture_output=True, text=True)
+
+
+def test_folder_lists_add_skills_and_plugins_after_the_images(tmp_path, image):
+    skills, plugins = site_folders(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    result = sync_lists(home, image, skills, plugins)
+    assert result.returncode == 0
+    agents = home / ".agents"
+    assert (agents / "skills" / "qc" / "SKILL.md").read_text() == "qc"
+    assert (agents / "plugins" / "lab" / ".claude-plugin" / "plugin.json").is_file()
+    assert not (agents / "skills" / "no-skill-md").exists()
+    assert not (agents / "skills" / "bad name").exists()
+    assert (agents / ".omicsbase-image").read_text().split() == [
+        "skills/report-writing", "skills/qc", "plugins/audit", "plugins/lab"]
+
+
+def test_a_later_folder_never_replaces_an_earlier_one_of_the_same_name(tmp_path, image):
+    skills, plugins = site_folders(tmp_path)
+    (plugins / "audit" / "marker").write_text("site")
+    home = tmp_path / "home"
+    home.mkdir()
+    result = sync_lists(home, image, skills, plugins)
+    agents = home / ".agents"
+    assert (agents / "skills" / "report-writing" / "SKILL.md").read_text() == "v1"
+    assert not (agents / "plugins" / "audit" / "marker").exists()
+    assert f"{skills / 'report-writing'} is left out: skills/report-writing is already" in result.stderr
+    assert f"{plugins / 'audit'} is left out: plugins/audit is already" in result.stderr
+    assert "bad name is left out: its name" in result.stderr
+
+
+def test_a_removed_or_renamed_folder_leaves_the_report_home_at_the_next_start(tmp_path, image):
+    skills, plugins = site_folders(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    sync_lists(home, image, skills, plugins)
+    (skills / "qc").rename(skills / "qc2")
+    shutil.rmtree(plugins / "lab")
+    assert sync_lists(home, image, skills, plugins).returncode == 0
+    agents = home / ".agents"
+    assert not (agents / "skills" / "qc").exists()
+    assert (agents / "skills" / "qc2" / "SKILL.md").read_text() == "qc"
+    assert not (agents / "plugins" / "lab").exists()
+
+
+def test_the_image_home_gets_the_listed_folders_and_its_own_skills_win(tmp_path, image):
+    """The local install: the report home is the image home, whose skills are already in place."""
+    skills, plugins = site_folders(tmp_path)
+    image_home, image_plugins = image
+    agents = image_home / ".agents"
+    result = sync_lists(image_home, (image_home, image_plugins), skills, plugins)
+    assert result.returncode == 0
+    assert (agents / "skills" / "report-writing" / "SKILL.md").read_text() == "v1"
+    assert (agents / "skills" / "qc" / "SKILL.md").read_text() == "qc"
+    assert (agents / ".omicsbase-image").read_text().split() == ["skills/qc", "plugins/audit", "plugins/lab"]
+    assert "skills/report-writing is already" in result.stderr
+    assert str(image_home / ".agents" / "skills" / "report-writing") + " is left out" not in result.stderr
