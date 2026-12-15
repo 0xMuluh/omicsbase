@@ -44,6 +44,21 @@ package_present <- function(pkg) {
 runtime_dependencies <- NA
 cran_repo <- "https://packagemanager.posit.co/cran/__linux__/resolute/latest"
 
+# CRAN packages held at an earlier snapshot of the same repository. BH 1.93.0-1 (15 Dec 2026)
+# breaks the source builds of BiocParallel and cytolib; drop the hold once both build with it.
+held_cran <- c(BH = "https://packagemanager.posit.co/cran/__linux__/resolute/2026-12-14")
+
+# Installed before any stage, so that no later install pulls in the newer version as a
+# dependency (install.packages only adds missing dependencies).
+install_held_packages <- function() {
+  for (pkg in names(held_cran)) {
+    if (!package_present(pkg)) {
+      cat("Installing held CRAN package:", pkg, "from", held_cran[[pkg]], "\n")
+      install.packages(pkg, repos = held_cran[[pkg]], dependencies = runtime_dependencies)
+    }
+  }
+}
+
 missing_packages <- function(packages) {
   packages[!vapply(packages, package_present, logical(1))]
 }
@@ -175,6 +190,8 @@ if (install_stage %in% c("bioc", "github")) {
   options(repos = BiocManager::repositories(type = "both"))
   cat("Bioconductor version:", as.character(BiocManager::version()), "\n")
 }
+
+install_held_packages()
 
 switch(
   install_stage,
