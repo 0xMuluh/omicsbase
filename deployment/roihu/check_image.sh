@@ -13,7 +13,8 @@
 # - the Roihu entrypoint starts the agent server, automation and the gateway from the
 #   agent venv, the agent server keeps /opt/venv first on PATH for the agent's shells,
 #   and the session key is enforced;
-# - the local install's entrypoint gives no sudo and runs with umask 0002.
+# - the local install's entrypoint gives no sudo, runs with umask 0002 and serves the page
+#   while nothing in /opt/agent-canvas is writable by the agent's user.
 # Prints one line per check and exits non-zero if any fails.
 set -uo pipefail
 image=${1:?reports image}
@@ -92,5 +93,16 @@ for _ in $(seq 90); do
 done
 mask=$(docker exec "$local_name" bash -c 'grep ^Umask: /proc/$(pgrep -f -o gateway.app)/status' 2>/dev/null)
 case "$mask" in *0002) ok "local gateway runs with umask 0002" ;; *) docker logs --tail 40 "$local_name"; bad "local gateway umask is not 0002: ${mask:-not running}" ;; esac
+# The entrypoint, page server, frontend and gateway serve every user of a shared container, so
+# the agent's user may not change them; the page still comes up without writing there.
+for _ in $(seq 30); do
+  page=$(docker exec "$local_name" curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/)
+  [ "$page" = 200 ] && break
+  sleep 2
+done
+[ "$page" = 200 ] && ok "local Reports page answers" || { docker logs --tail 40 "$local_name"; bad "local Reports page answers HTTP $page"; }
+writable=$(docker exec "$local_name" find /opt/agent-canvas -writable -print 2>/dev/null | head -5)
+[ -z "$writable" ] && ok "nothing in /opt/agent-canvas is writable by the agent's user" \
+  || bad "the agent's user can write in /opt/agent-canvas: $writable"
 echo "$fails check(s) failed"
 exit $((fails > 0))

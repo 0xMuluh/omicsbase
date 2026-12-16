@@ -21,6 +21,7 @@ COPY --from=canvas /opt/agent-canvas/entrypoint.sh /tmp/entrypoint/upstream.sh
 COPY docker/openhands/patch_entrypoint.py deployment/roihu/roihu_entrypoint.py /tmp/entrypoint/
 RUN python3 /tmp/entrypoint/roihu_entrypoint.py /tmp/entrypoint/upstream.sh /opt/agent-canvas/entrypoint.roihu.sh \
     && chmod 755 /opt/agent-canvas/entrypoint.roihu.sh \
+    && chmod -R go-w,a+rX /opt/agent-canvas \
     && rm -r /tmp/entrypoint
 # One user per job: every gateway request must carry the job's session key.
 ENV OMICSBASE_GATEWAY_MODE=roihu
