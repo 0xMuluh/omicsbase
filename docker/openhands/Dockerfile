@@ -54,9 +54,13 @@ RUN python3 /tmp/patch_entrypoint.py /opt/agent-canvas/entrypoint.sh \
     && chmod +x /opt/agent-canvas/entrypoint.sh /opt/omicsbase/report_home.sh && rm /tmp/patch_entrypoint.py
 
 # 5. The openhands user (UID 10001), without sudo: the agent's shell runs as this user.
+# /opt/agent-canvas (entrypoint, page server, frontend, gateway) stays root's and read-only for
+# that user: nothing writes there at run time, and in a Reports container that several users
+# share, the agent could otherwise change the code and pages served to all of them.
 RUN id -u openhands >/dev/null 2>&1 || useradd -u 10001 -m -s /bin/bash openhands \
     && mkdir -p /projects /home/openhands/.openhands \
-    && chown -R openhands:openhands /projects /home/openhands /opt/agent-canvas
+    && chown -R openhands:openhands /projects /home/openhands \
+    && chown -R root:root /opt/agent-canvas && chmod -R go-w,a+rX /opt/agent-canvas
 
 # 6. "Use my own computer" in a local install: the reports-link service runs the router
 # (deployment/roihu/roihu_router.py) and dials out to users' machines with chisel 1.12.0
