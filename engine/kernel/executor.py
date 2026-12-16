@@ -168,6 +168,21 @@ def execute_note_cell(
                 url = f"{base_url}/projects/{thread_id}/{run_dir_rel}/plots/{p}"
                 plot_urls.append(url)
 
+    # Interactive outputs: one self-contained HTML page each, shown under the cell in a frame
+    # that may run its scripts and reach nothing else.
+    widgets_dir = os.path.join(run_dir_full, "widgets")
+    widgets = []
+    if os.path.exists(widgets_dir):
+        for w in sorted(os.listdir(widgets_dir)):
+            if w.endswith(".html"):
+                widgets.append(
+                    {
+                        "file": w,
+                        "bytes": os.path.getsize(os.path.join(widgets_dir, w)),
+                        "url": f"{base_url}/projects/{thread_id}/{run_dir_rel}/widgets/{w}",
+                    }
+                )
+
     # Table sizes as R reported them, so a preview never reads a whole table.
     table_sizes = {
         os.path.basename(str(event.get("path", ""))): (event.get("rows"), event.get("cols"))
@@ -218,6 +233,9 @@ def execute_note_cell(
     for p_url in plot_urls:
         md_parts.append(f"![Plot Output]({p_url})")
 
+    for widget in widgets:
+        md_parts.append(f"[Interactive output]({widget['url']})")
+
     full_markdown = "\n\n".join(md_parts) if md_parts else "(Cell executed with no output)"
 
     errors = [
@@ -231,6 +249,7 @@ def execute_note_cell(
         "cell_id": cell_id,
         "stdout": stdout,
         "plots": plot_urls,
+        "widgets": widgets,
         "tables": table_previews,
         "markdown": full_markdown,
         "engine_run_dir": run_dir_rel,
