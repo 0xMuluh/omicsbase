@@ -76,6 +76,8 @@ def main():
         shutil.copytree(ROOT / 'docker/openhands/skills', context / 'skills')
         shutil.copyfile(ROOT / 'docker/openhands/patch_entrypoint.py', context / 'patch_entrypoint.py')
         shutil.copyfile(ROOT / 'deployment/roihu/roihu_router.py', context / 'roihu_router.py')
+        shutil.copyfile(ROOT / 'deployment/roihu/roihu_entrypoint.py', context / 'roihu_entrypoint.py')
+        shutil.copyfile(ROOT / 'docker/openhands/reports_launcher.py', context / 'reports_launcher.py')
         shutil.copyfile(ROOT / 'deployment/roihu/report_home.sh', context / 'report_home.sh')
         shutil.copyfile(ROOT / 'docker/openhands/Dockerfile', context / 'Dockerfile')
         base = ['--build-arg', f'BASE_IMAGE={args.base_image}'] if args.base_image else []

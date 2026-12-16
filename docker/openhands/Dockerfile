@@ -48,10 +48,14 @@ COPY skills/ /opt/omicsbase/skills/
 # (deployment/roihu/report_home.sh): the entrypoint runs it at every start here, reports.sbatch
 # for each report home on Roihu.
 COPY report_home.sh /opt/omicsbase/report_home.sh
-# Patch upstream's own entrypoint rather than carrying a copy of it.
-COPY patch_entrypoint.py /tmp/patch_entrypoint.py
-RUN python3 /tmp/patch_entrypoint.py /opt/agent-canvas/entrypoint.sh \
-    && chmod +x /opt/agent-canvas/entrypoint.sh /opt/omicsbase/report_home.sh && rm /tmp/patch_entrypoint.py
+# Patch upstream's own entrypoint rather than carrying a copy of it. entrypoint.session.sh is
+# the entrypoint of a server install's per-report session containers (reports_launcher.py):
+# Roihu's (deployment/roihu/roihu_entrypoint.py), with the page server on the session's network.
+COPY patch_entrypoint.py roihu_entrypoint.py /tmp/entrypoint/
+RUN python3 /tmp/entrypoint/roihu_entrypoint.py /opt/agent-canvas/entrypoint.sh /opt/agent-canvas/entrypoint.session.sh session \
+    && python3 /tmp/entrypoint/patch_entrypoint.py /opt/agent-canvas/entrypoint.sh \
+    && chmod +x /opt/agent-canvas/entrypoint.sh /opt/agent-canvas/entrypoint.session.sh /opt/omicsbase/report_home.sh \
+    && rm -r /tmp/entrypoint
 
 # 5. The openhands user (UID 10001), without sudo: the agent's shell runs as this user.
 # /opt/agent-canvas (entrypoint, page server, frontend, gateway) stays root's and read-only for
@@ -65,13 +69,15 @@ RUN id -u openhands >/dev/null 2>&1 || useradd -u 10001 -m -s /bin/bash openhand
 # 6. "Use my own computer" in a local install: the reports-link service runs the router
 # (deployment/roihu/roihu_router.py) and dials out to users' machines with chisel 1.12.0
 # (checksums of the release archive, from its checksums file, and of the binary).
-COPY roihu_router.py /opt/omicsbase/roihu_router.py
+# The reports-launcher service starts one container of this image per open report
+# (reports_launcher.py); the router forwards each session's route to it.
+COPY roihu_router.py reports_launcher.py /opt/omicsbase/
 RUN curl -fsSL -o /tmp/chisel.gz \
         https://github.com/jpillora/chisel/releases/download/v1.12.0/chisel_1.12.0_linux_amd64.gz \
     && echo "f3f180f1d93aa72cce4e6386f98cc06569a0146fbd65eb4423cf83e6434bcfe6  /tmp/chisel.gz" | sha256sum -c - \
     && gunzip -c /tmp/chisel.gz > /usr/local/bin/chisel \
     && echo "811362311f13ac4bdc42fe4e7650aca618a68e3a40f930de88536d18b14d2b52  /usr/local/bin/chisel" | sha256sum -c - \
-    && chmod 755 /usr/local/bin/chisel /opt/omicsbase && chmod 644 /opt/omicsbase/roihu_router.py \
+    && chmod 755 /usr/local/bin/chisel /opt/omicsbase && chmod 644 /opt/omicsbase/roihu_router.py /opt/omicsbase/reports_launcher.py \
     && rm /tmp/chisel.gz
 
 # No usage analytics from the Reports page or the agent server.

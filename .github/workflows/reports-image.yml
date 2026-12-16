@@ -9,7 +9,7 @@ name: Reports image
 
 on:
   pull_request:
-    paths: ["docker/openhands/**", "deployment/roihu/**", "openhands", "scripts/build_openhands.py", ".github/workflows/reports-image.yml"]
+    paths: ["docker/openhands/**", "deployment/roihu/**", "openhands", "scripts/build_openhands.py", "local/docker-compose.yml", "local/reports-gate.Caddyfile", "tests/report_session*.sh", "tests/test_reports_launcher.py", ".github/workflows/reports-image.yml"]
   push:
     tags: ["reports-v*"]
   workflow_dispatch:
@@ -103,7 +103,12 @@ jobs:
       - name: Gateway tests
         run: |
           docker run --rm --user 0 --entrypoint sh -v "$PWD:/repo:ro" -w /repo "$REGISTRY_IMAGE:$TAG" -c \
-            '/opt/agent-venv/bin/python -m pip install -q pytest >/dev/null && /opt/agent-venv/bin/python -m pytest -q -p no:cacheprovider tests/test_gateway_*.py tests/test_roihu_router.py'
+            '/opt/agent-venv/bin/python -m pip install -q pytest >/dev/null && /opt/agent-venv/bin/python -m pytest -q -p no:cacheprovider tests/test_gateway_*.py tests/test_roihu_router.py tests/test_reports_launcher.py'
+      # Reports on a server install, one container per report (reports_launcher.py), with the
+      # local install's compose file: isolation from each agent's shell, the gate, the cap, the
+      # idle stop, "Use my own computer", and start time and memory in the job summary.
+      - name: Reports sessions install test
+        run: tests/report_sessions_install.sh "$BASE_TAG" "$REGISTRY_IMAGE:$TAG"
       - name: Push
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push)
         run: |

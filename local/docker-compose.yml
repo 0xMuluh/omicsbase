@@ -196,6 +196,39 @@ services:
     volumes:
       - ./data/reports-link:/state
 
+  # Reports sessions: one container of the Reports image per open report, with only that
+  # report's folder, a home of its own and a network that only reports-link shares
+  # (reports_launcher.py). The only service with the Docker socket; it starts every session
+  # from one fixed template, and sessions cannot reach it.
+  reports-launcher:
+    image: ghcr.io/0xmuluh/omicsbase-reports:${OMICSBASE_VERSION:-latest}
+    # Built for Intel/AMD only; ARM machines (Apple-silicon Macs) run it emulated.
+    platform: linux/amd64
+    restart: unless-stopped
+    # Root to use the Docker socket and to give each new report home to the agent's user.
+    user: "0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: [no-new-privileges:true]
+    entrypoint: ["python3", "/opt/omicsbase/reports_launcher.py"]
+    depends_on:
+      - reports-link
+    environment:
+      - OMICSBASE_LAUNCHER_SECRET=${OMICSBASE_LINK_SECRET:?run install.sh or set OMICSBASE_LINK_SECRET in .env}
+      - GID=${GID:-1000}
+      - OMICSBASE_ADDONS_DISABLED=${OMICSBASE_ADDONS_DISABLED:-}
+      # At most this many sessions at once on this machine, each with this much memory and
+      # processors; a session nobody has used for this many minutes, with its agent idle, stops.
+      # Each session has a network of its own: Docker's default address pools hold about 30.
+      - OMICSBASE_REPORTS_MAX_SESSIONS=${OMICSBASE_REPORTS_MAX_SESSIONS:-10}
+      - OMICSBASE_REPORTS_SESSION_MEMORY=${OMICSBASE_REPORTS_SESSION_MEMORY:-4g}
+      - OMICSBASE_REPORTS_SESSION_CPUS=${OMICSBASE_REPORTS_SESSION_CPUS:-2}
+      - OMICSBASE_REPORTS_IDLE_MINUTES=${OMICSBASE_REPORTS_IDLE_MINUTES:-30}
+    volumes:
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - ./data/projects:/data/projects:ro
+      - ./data/report-sessions:/data/report-sessions
+
   # Lets a request through to Reports only with a valid OmicsBase ticket or the signed
   # cookie the gateway sets after one.
   reports-gate:

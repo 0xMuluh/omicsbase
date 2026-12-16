@@ -7,7 +7,7 @@ name: Root tests
 
 on:
   pull_request:
-    paths: ["tests/**", "librechat", "openhands", ".gitmodules", "deployment/**", "install.sh", "local/**", "docker/openhands/gateway/**", "engine/knowledge/**", "scripts/setup_knowledge.py", ".github/workflows/release.yml", ".github/workflows/engine-image.yml", ".github/workflows/root-tests.yml"]
+    paths: ["tests/**", "librechat", "openhands", ".gitmodules", "deployment/**", "install.sh", "local/**", "docker/openhands/gateway/**", "docker/openhands/reports_launcher.py", "docker/openhands/patch_entrypoint.py", "engine/knowledge/**", "scripts/setup_knowledge.py", ".github/workflows/release.yml", ".github/workflows/engine-image.yml", ".github/workflows/root-tests.yml"]
   workflow_dispatch:
 
 permissions:

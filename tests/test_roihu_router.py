@@ -262,3 +262,48 @@ def test_report_routes_lists_running_report_jobs_but_not_machines(router, gatewa
 
     assert router.report_routes() == [{"route": running["route"], "user": "u1", "report": "abc"}]
     assert router.site_request(machine["route"], "u3") is None
+
+
+USER, OTHER, REPORT = "a" * 24, "b" * 24, "c" * 24
+HOST = "omicsbase-session-0123456789abcdef"
+
+
+@pytest.fixture
+def no_forward(router, monkeypatch):
+    started = []
+    monkeypatch.setattr(router, "_start_forward", lambda job, r: started.append((job, dict(r["forward"]))))
+    return started
+
+
+def test_a_container_route_forwards_to_the_session_and_does_not_expire(router, no_forward):
+    route = router.create_container_route(USER, REPORT, HOST, "127.0.0.5")
+    assert route["expires"] is None
+    assert no_forward == [(route["route"], {"host": HOST, "bind": "127.0.0.5"})]
+    [live] = router.user_routes(USER)
+    assert live["meta"]["kind"] == "container" and live["meta"]["report"] == REPORT
+    assert router.create_container_route(USER, REPORT, HOST, "127.0.0.5") == "busy"
+    assert router.user_routes(OTHER) == []
+
+
+@pytest.mark.parametrize("user, report, host, bind", [
+    ("u1", REPORT, HOST, "127.0.0.5"),
+    (USER, "../x", HOST, "127.0.0.5"),
+    (USER, REPORT, "mongodb", "127.0.0.5"),
+    (USER, REPORT, HOST, "reports-link"),
+])
+def test_a_container_route_takes_only_what_the_launcher_makes(router, no_forward, user, report, host, bind):
+    assert router.create_container_route(user, report, host, bind) is None
+    assert no_forward == []
+
+
+def test_container_routes_report_idle_time_and_rebind(router, no_forward, monkeypatch):
+    monkeypatch.setattr(router, "_running", lambda r: 0)
+    job = router.create_container_route(USER, REPORT, HOST, "127.0.0.5")["route"]
+    router.create_route(OTHER, 1)  # a Roihu job: not the launcher's
+    [r] = router.container_routes()
+    assert (r["route"], r["user"], r["report"], r["host"], r["running"]) == (job, USER, REPORT, HOST, 0)
+    assert r["idle"] >= 0
+    assert router.rebind(job, "127.0.0.9")
+    assert router.container_routes()[0]["bind"] == "127.0.0.9"
+    assert not router.rebind("nope", "127.0.0.9")
+    assert router.remove(job, USER) and router.container_routes() == []
