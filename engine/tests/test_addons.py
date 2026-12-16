@@ -248,6 +248,16 @@ class AddonTests(unittest.TestCase):
         self.assertEqual([event for event, _ in self.events], ["cell.start", "cell.finish"])
         self.assertEqual(self.events[1][1]["files"], ["out.csv"])
 
+    def test_an_add_on_records_its_own_events_through_the_sinks(self):
+        addons.sinks.append(self.sink)
+        ctx = self.context()
+        ctx.emit("storage.read", thread_id="note", bytes=3)
+        self.assertEqual(self.events, [("storage.read", {"thread_id": "note", "bytes": 3})])
+        for name in ("cell.finish", "note.delete", "nodot", ""):
+            with self.subTest(name), self.assertRaises(ValueError):
+                ctx.emit(name)
+        self.assertEqual(len(self.events), 1)
+
     def test_gateway_forwards_language_and_user_id_to_the_pod(self):
         payloads = []
 

@@ -21,6 +21,9 @@ logger = logging.getLogger("engine.addons")
 
 GROUP = "omicsbase.engine"
 
+# The core's own events (engine/server.py). An add-on records events under other names.
+CORE_EVENTS = frozenset({"cell.start", "cell.finish", "note.upload", "note.copy", "note.delete"})
+
 # Cell executors by language. R is the core's own (engine/kernel/executor.py).
 executors: dict[str, Callable[..., dict[str, Any]]] = {}
 sinks: list[Callable[[str, dict], None]] = []
@@ -60,6 +63,13 @@ class EngineContext:
 
     def add_delete_hook(self, fn: Callable[[str], None]) -> None:
         delete_hooks.append(fn)
+
+    def emit(self, event: str, **fields) -> None:
+        """Record an add-on's own event through the registered sinks, as the core records its
+        own. The name must contain a dot, and the core's own names are reserved."""
+        if not isinstance(event, str) or "." not in event or event in CORE_EVENTS:
+            raise ValueError(f"an add-on event needs a dotted name of its own, not {event!r}")
+        emit(event, **fields)
 
 
 def load() -> list[tuple[str, Any]]:
