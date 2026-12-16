@@ -302,6 +302,8 @@ def test_a_closed_forwarder_frees_its_port_for_the_next_session(router):
     (USER, "../x", HOST, "127.0.0.5"),
     (USER, REPORT, "mongodb", "127.0.0.5"),
     (USER, REPORT, HOST, "reports-link"),
+    (USER, REPORT, HOST, "0.0.0.0"),  # every address of the router, the session networks too
+    (USER, REPORT, HOST, "224.0.0.1"),
 ])
 def test_a_container_route_takes_only_what_the_launcher_makes(router, no_forward, user, report, host, bind):
     assert router.create_container_route(user, report, host, bind) is None
@@ -314,8 +316,19 @@ def test_container_routes_report_idle_time_and_rebind(router, no_forward, monkey
     router.create_route(OTHER, 1)  # a Roihu job: not the launcher's
     [r] = router.container_routes()
     assert (r["route"], r["user"], r["report"], r["host"], r["running"]) == (job, USER, REPORT, HOST, 0)
+    assert r["forwarding"] is False  # its forwarder is not listening (faked here): the launcher retries
     assert r["idle"] >= 0
     assert router.rebind(job, "127.0.0.9")
     assert router.container_routes()[0]["bind"] == "127.0.0.9"
     assert not router.rebind("nope", "127.0.0.9")
+    assert not router.rebind(job, "0.0.0.0") and router.container_routes()[0]["bind"] == "127.0.0.9"
     assert router.remove(job, USER) and router.container_routes() == []
+
+
+def test_linked_machines_listen_where_the_install_says(router, monkeypatch):
+    linked = {"link": {"target": 18000}, "port": 18150}
+    assert router._bind(linked) == "127.0.0.1"  # 0.0.0.0, as on the Roihu relay: checked on loopback
+    monkeypatch.setattr(router, "LINK_HOST", "127.0.0.7")  # a local install: the router's own name
+    assert router._bind(linked) == "127.0.0.7" and router._bind({"port": 18151}) == "127.0.0.1"
+    monkeypatch.setattr(router, "LINK_HOST", "localhost")
+    assert router._bind(linked) == "127.0.0.1"

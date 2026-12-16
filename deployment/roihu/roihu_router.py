@@ -25,6 +25,7 @@ stop idle sessions.
 """
 import base64
 import http.client
+import ipaddress
 import hashlib
 import hmac
 import json
@@ -50,6 +51,9 @@ PORTS = range(18100, 18200)
 LISTEN = (os.environ.get("ROIHU_ROUTER_HOST", "127.0.0.1"), 18095)
 # OmicsBase backend, from its Docker network only (librechat_default gateway).
 ADMIN_LISTEN = (os.environ.get("ROIHU_ROUTER_ADMIN_HOST", "172.18.0.1"), 18096)
+# Where linked machines' tunnels listen. A local install names this service (as for the two
+# above), so they listen on the app's network only and not on the session networks it joins.
+LINK_HOST = os.environ.get("ROIHU_ROUTER_LINK_HOST", "0.0.0.0")
 COOKIE = "roihu_route"
 PUBLIC_URL = os.environ.get("ROIHU_PUBLIC_URL", "https://openhands.omicsbase.utu.fi")
 APP_URL = os.environ.get("ROIHU_APP_URL", "https://omicsbase.utu.fi")
@@ -324,10 +328,34 @@ def site_request(job, user, archive=False, exclude=()):
     return conn.getresponse()
 
 
+def _address(host):
+    """An address to listen on; a name (this service's own, on a local install) is looked up."""
+    try:
+        socket.inet_aton(host)
+        return host
+    except OSError:
+        return socket.gethostbyname(host)
+
+
 def _bind(r):
     """Where the route's port listens: a container session's forwarder on the app's network,
-    every other route on this machine's loopback."""
-    return (r.get("forward") or {}).get("bind") or "127.0.0.1"
+    a linked machine's tunnel at LINK_HOST, every other route on this machine's loopback."""
+    if r.get("forward"):
+        return r["forward"]["bind"]
+    if r.get("link") and LINK_HOST != "0.0.0.0":
+        return _address(LINK_HOST)
+    return "127.0.0.1"
+
+
+def _forward_address(bind):
+    """Whether a forwarder may listen here: one IPv4 address, not every address of the router
+    (which would include the session networks) and not a multicast or broadcast one."""
+    try:
+        socket.inet_aton(str(bind))
+        address = ipaddress.IPv4Address(str(bind))
+    except (OSError, ValueError):
+        return False
+    return not (address.is_unspecified or address.is_multicast or address == ipaddress.IPv4Address("255.255.255.255"))
 
 
 def _listening(port, host="127.0.0.1"):
@@ -458,7 +486,7 @@ def _start_link(job, r):
     host = link["address"] if ":" not in link["address"] or link["address"].startswith("[") else f"[{link['address']}]"
     LINKS[job] = subprocess.Popen(
         ["chisel", "client", "--fingerprint", link["fingerprint"], f"http://{host}:{link['port']}",
-         f"0.0.0.0:{r['port']}:127.0.0.1:{link['target']}"],
+         f"{_address(LINK_HOST)}:{r['port']}:127.0.0.1:{link['target']}"],
         env={"PATH": os.environ.get("PATH", ""), "AUTH": link["auth"]},
     )
 
@@ -542,16 +570,17 @@ def create_container_route(user, report, host, bind):
     the launcher stops idle sessions. None for ids or a host the launcher never makes."""
     if not (OBJECT_ID.match(str(user)) and OBJECT_ID.match(str(report)) and SESSION_HOST.match(str(host))):
         return None
-    try:
-        socket.inet_aton(str(bind))
-    except OSError:
+    if not _forward_address(bind):
         return None
     meta = {"kind": "container", "report": report, "host": host, "startedAt": int(time.time())}
     return create_route(user, None, meta, forward={"host": host, "bind": bind})
 
 
 def rebind(job, bind):
-    """Listen for a container route on the router's new address on the app's network."""
+    """Listen for a container route on the router's new address on the app's network, or try
+    again at the same one when the forwarder could not listen."""
+    if not _forward_address(bind):
+        return False
     with LOCK:
         routes = _load(ROUTES, {})
         r = routes.get(job)
@@ -586,7 +615,7 @@ def container_routes():
         seen = max(LAST_SEEN.get(job, 0), r["meta"].get("startedAt", 0), STARTED)
         out.append({"route": job, "user": r["user"], "report": r["meta"].get("report"),
                     "host": r["meta"].get("host"), "bind": _bind(r), "idle": int(now - seen),
-                    "running": _running(r)})
+                    "running": _running(r), "forwarding": job in FORWARDS})
     return out
 
 
@@ -861,9 +890,9 @@ if __name__ == "__main__":
         if not os.environ.get("ROIHU_ROUTER_ADMIN_SECRET") and not ADMIN_SECRET.exists():
             ADMIN_SECRET.write_text(secrets.token_hex(32))
             ADMIN_SECRET.chmod(0o600)
-        _serve(ADMIN_LISTEN, AdminHandler)
+        _serve((_address(ADMIN_LISTEN[0]), ADMIN_LISTEN[1]), AdminHandler)
         threading.Thread(target=_prune_loop, daemon=True).start()
-        ThreadingHTTPServer(LISTEN, Handler).serve_forever()
+        ThreadingHTTPServer((_address(LISTEN[0]), LISTEN[1]), Handler).serve_forever()
     elif cmd == "add" and len(sys.argv) == 4:
         print(json.dumps(create_route(sys.argv[2], float(sys.argv[3])), indent=2))
     elif cmd == "link" and len(sys.argv) == 3:

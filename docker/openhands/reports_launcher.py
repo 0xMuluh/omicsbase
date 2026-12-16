@@ -4,9 +4,9 @@ The app asks this service to start or stop the session of one report of one user
 is a container of this same image with
 
 - only that report's folder (data/projects/users/<user>/<report>) at /projects/<report>, and a
-  home of its own (data/report-sessions/<user>/<report>/home) that starts with the settings in
-  data/report-sessions/<user>/home, as a Roihu job's report home starts with the user's shared
-  home (reports.sbatch); nothing a session does is written back there;
+  home of its own (data/report-sessions/<user>/<report>/home), kept between the report's
+  sessions; a new report's home starts empty, so settings such as the model's key are entered
+  in each report, and nothing goes from one report's home to another's;
 - no OmicsBase secret: the gateway runs in the Roihu mode, and the router adds the session's
   own key to each request of the browser that opened it;
 - a network of its own, which only the router (reports-link) shares; it forwards the route's
@@ -15,21 +15,28 @@ is a container of this same image with
 
 The container is built from a fixed template here; a request names only a user and a report.
 Sessions that no browser has used for OMICSBASE_REPORTS_IDLE_MINUTES and whose agent works on
-nothing are stopped; at most OMICSBASE_REPORTS_MAX_SESSIONS run at once. This service is the only
-one with the Docker socket and is on the app's network only, which sessions cannot reach.
+nothing are stopped; at most OMICSBASE_REPORTS_MAX_SESSIONS run at once, and at most
+OMICSBASE_REPORTS_SESSIONS_PER_USER of one user. This service is the only one with the Docker
+socket and is on the app's network only, which sessions cannot reach.
 
     POST   /sessions            {"user", "report"} -> 201 {"route", "report"}, making the
-                                report folder if it has none; 409 the report has a session; 503
-                                with {"code": "full"} when every session is in use, without it
-                                when Docker failed
+                                report folder if it has none; 409 the report has a session;
+                                429 with {"code": "user_full"} when the user has as many as
+                                allowed; 503 with {"code": "full"} when every session of the
+                                server is in use, without a code when Docker or the router failed
     DELETE /sessions/<route>?user=                  -> 204; 404
 
-Requests carry `Authorization: Bearer <OMICSBASE_LAUNCHER_SECRET>`. Settings, from the
-environment: OMICSBASE_REPORTS_MAX_SESSIONS (10), OMICSBASE_REPORTS_IDLE_MINUTES (30),
-OMICSBASE_REPORTS_SESSION_MEMORY (4g), OMICSBASE_REPORTS_SESSION_CPUS (2), GID (the install's
-group, in which sessions run to write report folders), OMICSBASE_SESSION_ENV (names of variables
-passed on to sessions, comma-separated) and OMICSBASE_SESSION_MOUNTS (paths this service has
-mounted that sessions get read-only at the same place, colon-separated).
+Requests carry `Authorization: Bearer <OMICSBASE_LAUNCHER_SECRET>`; this service calls the
+router with OMICSBASE_ROUTER_SECRET. Settings, from the environment:
+OMICSBASE_REPORTS_MAX_SESSIONS (unset: one per 2 GiB of the machine's memory above 3 GiB, at
+least 1 and at most 28), OMICSBASE_REPORTS_SESSIONS_PER_USER (3),
+OMICSBASE_REPORTS_IDLE_MINUTES (30), OMICSBASE_REPORTS_SESSION_MEMORY (4g),
+OMICSBASE_REPORTS_SESSION_CPUS (2), GID (the install's group, in which sessions run to write
+report folders), DOMAIN_CLIENT (the app's address, the only origin sessions answer
+cross-origin), OMICSBASE_SESSION_ENV (names of variables passed on to sessions,
+comma-separated) and OMICSBASE_SESSION_MOUNTS (paths this service has mounted that sessions get
+read-only at the same place, colon-separated; never the Docker socket, system folders or the
+report and home folders).
 """
 import hmac
 import http.client
@@ -37,7 +44,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import socket
 import sys
 import threading
@@ -47,39 +53,45 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 SECRET = os.environ.get("OMICSBASE_LAUNCHER_SECRET", "")
+ROUTER_SECRET = os.environ.get("OMICSBASE_ROUTER_SECRET", "")
 ROUTER = urlsplit(os.environ.get("OMICSBASE_ROUTER_URL", "http://reports-link:18096"))
 ROUTER_SERVICE = os.environ.get("OMICSBASE_ROUTER_SERVICE", "reports-link")
 LISTEN = ("0.0.0.0", 18097)
 DOCKER_SOCKET = os.environ.get("OMICSBASE_DOCKER_SOCKET", "/var/run/docker.sock")
 DOCKER_API = ""  # the engine's own API version: newer engines refuse old pinned ones
-PROJECTS = Path(os.environ.get("OMICSBASE_LAUNCHER_PROJECTS", "/data/projects")) / "users"
+DATA = Path(os.environ.get("OMICSBASE_LAUNCHER_PROJECTS", "/data/projects"))
+PROJECTS = DATA / "users"
 HOMES = Path(os.environ.get("OMICSBASE_LAUNCHER_SESSIONS", "/data/report-sessions"))
 OBJECT_ID = re.compile(r"^[a-f0-9]{24}$")
 LABEL = "org.omicsbase.session"
 SESSION_PREFIX = "omicsbase-session-"
+SESSION_NAME = re.compile(r"^omicsbase-session-[a-f0-9]{16}$")
 AGENT_UID = 10001
-GID = int(os.environ.get("GID") or 1000)
-# The image's agent user, in the install's group: report files it writes stay writable for the
-# app and the engine (umask 002 in entrypoint.session.sh).
-USER = f"{AGENT_UID}:{GID}"
-# What a new report home takes from the user's own home: settings, saved secrets and tool
-# configuration, as reports.sbatch seeds a Roihu report home.
-SEED = (".openhands/settings.json", ".openhands/secrets.json", ".openhands/agent-canvas/secret-key.txt",
-        ".openhands/profiles", ".openhands/agent-profiles", ".openhands/meta-profiles",
-        ".openhands/provider-connections", ".config")
 PASS_ENV = ["OMICSBASE_ADDONS_DISABLED"] + [
     n.strip() for n in os.environ.get("OMICSBASE_SESSION_ENV", "").split(",") if n.strip()]
 SHARED_MOUNTS = [p for p in os.environ.get("OMICSBASE_SESSION_MOUNTS", "").split(":") if p]
 NEVER_PASSED = {"OMICSBASE_AUTH_SECRET", "OMICSBASE_LAUNCHER_SECRET", "OMICSBASE_LINK_SECRET",
-                "OMICSBASE_ENGINE_SECRET", "ROIHU_ROUTER_ADMIN_SECRET"}
+                "OMICSBASE_ROUTER_SECRET", "OMICSBASE_ENGINE_SECRET", "ROIHU_ROUTER_ADMIN_SECRET"}
+# Never mounted into a session, whatever OMICSBASE_SESSION_MOUNTS says: the Docker socket and
+# system folders on either side, and the folders that hold every report and home.
+NEVER_MOUNTED = ("/", "/etc", "/proc", "/sys", "/dev", "/run", "/var/run", "/root", "/boot", "/var/lib/docker")
 LOCK = threading.Lock()
+STARTING = set()  # routes whose container is being made, outside the lock
+CONFIG_ERRORS = []
 
 
-def _number(name, default):
+def _setting(name, default, parse, least=1):
+    """A setting from the environment; a value that does not parse is reported at start (the
+    service then stops with that message) and the default is used until then."""
+    text = os.environ.get(name) or str(default)
     try:
-        return float(os.environ.get(name) or default)
-    except ValueError:
-        return float(default)
+        value = parse(text)
+        if value < least:
+            raise ValueError(f"below {least}")
+        return value
+    except (ValueError, KeyError, IndexError) as e:
+        CONFIG_ERRORS.append(f"{name}={text!r} is not a valid value ({e})")
+        return parse(str(default))
 
 
 def _bytes(text):
@@ -89,10 +101,17 @@ def _bytes(text):
     return int(float(text[:-1]) * units[text[-1]]) if text and text[-1] in units else int(text)
 
 
-MAX_SESSIONS = int(_number("OMICSBASE_REPORTS_MAX_SESSIONS", 10))
-IDLE_SECONDS = _number("OMICSBASE_REPORTS_IDLE_MINUTES", 30) * 60
-MEMORY = _bytes(os.environ.get("OMICSBASE_REPORTS_SESSION_MEMORY") or "4g")
-CPUS = _number("OMICSBASE_REPORTS_SESSION_CPUS", 2)
+GID = _setting("GID", 1000, int, least=0)
+# The image's agent user, in the install's group: report files it writes stay writable for the
+# app and the engine (umask 002 in entrypoint.session.sh).
+USER = f"{AGENT_UID}:{GID}"
+# Unset: from the machine's memory when the service starts (_default_cap).
+MAX_SESSIONS = (_setting("OMICSBASE_REPORTS_MAX_SESSIONS", 10, int)
+                if os.environ.get("OMICSBASE_REPORTS_MAX_SESSIONS") else None)
+PER_USER = _setting("OMICSBASE_REPORTS_SESSIONS_PER_USER", 3, int)
+IDLE_SECONDS = _setting("OMICSBASE_REPORTS_IDLE_MINUTES", 30, float) * 60
+MEMORY = _setting("OMICSBASE_REPORTS_SESSION_MEMORY", "4g", _bytes)
+CPUS = _setting("OMICSBASE_REPORTS_SESSION_CPUS", 2, float)
 PIDS = 4096
 
 
@@ -102,7 +121,7 @@ def log(message):
 
 class Refused(Exception):
     """A request refused: the status, a message, and for the app a stable code where it needs one
-    ("full": every session of the server is in use)."""
+    ("full": every session of the server is in use; "user_full": the user has as many as allowed)."""
 
     def __init__(self, status, message, code=None):
         super().__init__(message)
@@ -135,7 +154,7 @@ def docker(method, path, body=None, ok=(200, 201, 204, 304), timeout=60):
 
 def router(method, path, body=None):
     conn = http.client.HTTPConnection(ROUTER.hostname, ROUTER.port or 80, timeout=30)
-    headers = {"Authorization": f"Bearer {SECRET}"}
+    headers = {"Authorization": f"Bearer {ROUTER_SECRET}"}
     if body is not None:
         headers["Content-Type"] = "application/json"
     conn.request(method, path, body=None if body is None else json.dumps(body), headers=headers)
@@ -145,6 +164,21 @@ def router(method, path, body=None):
 
 
 # The template: this container's own image, project and mounts.
+
+def _inside(path, folder):
+    """Whether path is folder or inside it ("/" holds only itself here)."""
+    path, folder = "/" + str(path).strip("/"), "/" + str(folder).strip("/")
+    return path == folder or (folder != "/" and path.startswith(folder + "/"))
+
+
+def _forbidden(mount):
+    """A mount no session may get: the Docker socket, a system folder on either side, or a
+    folder that holds or is inside the folders of every report and home."""
+    sides = [mount["Destination"]] + ([mount["Source"]] if mount["Type"] == "bind" else [])
+    return (any("docker.sock" in side for side in sides)
+            or any(_inside(side, p) for side in sides for p in NEVER_MOUNTED)
+            or any(_inside(mount["Destination"], p) or _inside(p, mount["Destination"]) for p in (DATA, HOMES)))
+
 
 class Template:
     def __init__(self):
@@ -164,12 +198,16 @@ class Template:
         raise Refused(503, f"{path} is not under a folder mounted into the launcher")
 
     def shared(self):
-        """Read-only mounts for sessions, as this container has them."""
+        """Read-only mounts for sessions, as this container has them, without the ones a
+        session must never get."""
         out = []
         for path in SHARED_MOUNTS:
             m = next((m for m in self.mounts if m["Destination"].rstrip("/") == path.rstrip("/")), None)
             if m is None:
                 log(f"OMICSBASE_SESSION_MOUNTS names {path}, which is not mounted into the launcher; left out")
+                continue
+            if _forbidden(m):
+                log(f"OMICSBASE_SESSION_MOUNTS names {path}, which sessions must not get; left out")
             elif m["Type"] == "volume":
                 out.append({"Type": "volume", "Source": m["Name"], "Target": m["Destination"], "ReadOnly": True})
             else:
@@ -205,27 +243,12 @@ def _session_containers():
     return docker("GET", f"/containers/json?all=1&filters={filters}")
 
 
-def _seed_home(user, home):
-    """A new report home with the user's settings; owned by the agent's user, private."""
-    base = HOMES / user / "home"
-    new = home.with_name(home.name + ".new")
-    shutil.rmtree(new, ignore_errors=True)
-    new.mkdir(parents=True)
-    for keep in SEED:
-        src = base / keep
-        if src.is_symlink() or not src.exists():
-            continue
-        (new / keep).parent.mkdir(parents=True, exist_ok=True)
-        if src.is_dir():
-            shutil.copytree(src, new / keep, symlinks=True)
-        else:
-            shutil.copy2(src, new / keep, follow_symlinks=False)
-    for root, dirs, files in os.walk(new):
-        os.lchown(root, AGENT_UID, GID)
-        for name in dirs + files:
-            os.lchown(os.path.join(root, name), AGENT_UID, GID)
-    new.chmod(0o700)
-    new.rename(home)
+def _new_home(home):
+    """An empty report home, owned by the agent's user, private."""
+    home.parent.mkdir(parents=True, exist_ok=True)
+    home.mkdir()
+    os.chown(home, AGENT_UID, GID)
+    home.chmod(0o700)
 
 
 def _run_once(template, name, entrypoint, binds, timeout=180):
@@ -244,7 +267,8 @@ def _run_once(template, name, entrypoint, binds, timeout=180):
 
 def _report_folder(user, report):
     """The report's folder, made as the app's are (owner and group of data/projects/users,
-    group-writable) when the report has none yet, as reports.sbatch makes it on Roihu."""
+    group-writable) when the report has none yet, as reports.sbatch makes it on Roihu. The app
+    asks only for reports of the user's own."""
     folder = PROJECTS / user / report
     owner = PROJECTS.stat()
     for d in (folder.parent, folder):
@@ -262,22 +286,25 @@ def _report_folder(user, report):
 def start(template, user, report):
     if not (OBJECT_ID.match(str(user)) and OBJECT_ID.match(str(report))):
         raise Refused(400, "user and report ids required")
+    # Under the lock only what decides whether the session may start and reserves its route;
+    # making the container can take minutes and does not hold up other users.
     with LOCK:
-        folder = _report_folder(user, report)
-        # Before the cap: on a full server, the user's own open session is the answer, not "full".
-        status, data = router("GET", f"/routes?user={quote(str(user))}")
-        if status == 200 and any(r["meta"].get("kind") == "container" and r["meta"].get("report") == report
-                                 for r in data.get("routes", [])):
+        status, data = router("GET", "/containers")
+        if status != 200:
+            raise Refused(503, f"the router answered {status}")
+        routes = data.get("routes", [])
+        mine = [r for r in routes if r["user"] == user]
+        # Before the caps: the user's own open session is the answer, not "full".
+        if any(r["report"] == report for r in mine):
             raise Refused(409, "this report already has a session")
-        running =[c for c in _session_containers() if c["Labels"].get(LABEL) != "prep" and c["State"] == "running"]
-        if len(running) >= MAX_SESSIONS:
+        if len(mine) >= PER_USER:
+            raise Refused(429, f"you have {len(mine)} Reports sessions open, as many as this server allows "
+                               "one user; stop one to start another", code="user_full")
+        if len(routes) >= MAX_SESSIONS:
             raise Refused(503, f"all {MAX_SESSIONS} Reports sessions of this server are in use; "
                                "stop one of yours, or try again later", code="full")
+        folder = _report_folder(user, report)
         name = SESSION_PREFIX + secrets.token_hex(8)
-        home = HOMES / user / report / "home"
-        if not home.is_dir():
-            home.parent.mkdir(parents=True, exist_ok=True)
-            _seed_home(user, home)
         router_info = template.router_container()
         status, route = router("POST", "/containers", {"user": user, "report": report, "host": name,
                                                         "bind": template.router_address(router_info)})
@@ -285,13 +312,20 @@ def start(template, user, report):
             raise Refused(409, "this report already has a session")
         if status != 201:
             raise Refused(503, f"the router answered {status}")
-        try:
-            _create(template, router_info, name, route, user, report, folder, home)
-        except Exception:
-            _remove(name, route["route"], user)
-            raise
-        log(f"started {name} for report {report} of user {user}")
-        return {"route": route["route"], "report": report}
+        STARTING.add(route["route"])
+    try:
+        home = HOMES / user / report / "home"
+        if not home.is_dir():
+            _new_home(home)
+        _create(template, router_info, name, route, user, report, folder, home)
+    except Exception:
+        _remove(name, route["route"], user)
+        raise
+    finally:
+        with LOCK:
+            STARTING.discard(route["route"])
+    log(f"started {name} for report {report} of user {user}")
+    return {"route": route["route"], "report": report}
 
 
 def _create(template, router_info, name, route, user, report, folder, home):
@@ -306,6 +340,8 @@ def _create(template, router_info, name, route, user, report, folder, home):
     env = _env({
         "OMICSBASE_GATEWAY_MODE": "roihu", "OMICSBASE_REPORT": report,
         "OH_SESSION_API_KEYS_0": route["session_key"],
+        # The only origin the session answers cross-origin with credentials (gateway/app.py).
+        "DOMAIN_CLIENT": os.environ.get("DOMAIN_CLIENT", ""),
         "PORT": "8000", "AGENT_SERVER_PORT": "18000", "AUTOMATION_PORT": "18001",
         "OMICSBASE_GATEWAY_PORT": "18002", "VSCODE_PORT": "18002", "OH_ENABLE_VSCODE": "false",
         "AGENT_CANVAS_BASE_PATH": "/", "HOME": "/home/openhands", "XDG_CONFIG_HOME": "/home/openhands/.config",
@@ -325,12 +361,16 @@ def _create(template, router_info, name, route, user, report, folder, home):
 
 
 def _remove(name, route, user):
-    """Container, network and route of a session, whichever of them exists."""
-    docker("DELETE", f"/containers/{name}?force=1", ok=(204, 404))
-    network = docker("GET", f"/networks/{name}", ok=(200, 404)) or {}
-    for container in network.get("Containers") or {}:  # the router
-        docker("POST", f"/networks/{name}/disconnect", {"Container": container, "Force": True}, ok=(200, 404))
-    docker("DELETE", f"/networks/{name}", ok=(204, 404))
+    """Container, network and route of a session, whichever of them exists. Only names this
+    service makes reach Docker, whatever the router's record says."""
+    if SESSION_NAME.match(str(name)):
+        docker("DELETE", f"/containers/{name}?force=1", ok=(204, 404))
+        network = docker("GET", f"/networks/{name}", ok=(200, 404)) or {}
+        for container in network.get("Containers") or {}:  # the router
+            docker("POST", f"/networks/{name}/disconnect", {"Container": container, "Force": True}, ok=(200, 404))
+        docker("DELETE", f"/networks/{name}", ok=(204, 404))
+    else:
+        log(f"not a session's name, left alone: {name!r}")
     if route:
         router("DELETE", f"/routes/{route}?user={quote(str(user))}")
 
@@ -340,14 +380,14 @@ def stop(route, user):
     mine = [r for r in (data or {}).get("routes", []) if r["route"] == route and r["meta"].get("kind") == "container"]
     if status != 200 or not mine:
         raise Refused(404, "no such session")
-    _remove(mine[0]["meta"]["host"], route, user)
-    log(f"stopped {mine[0]['meta']['host']} of user {user}")
+    _remove(mine[0]["meta"].get("host"), route, user)
+    log(f"stopped {mine[0]['meta'].get('host')} of user {user}")
 
 
 def tidy(template):
     """Stop idle sessions, remove what is left of ended ones, and keep the router on each
-    session's network at its current address. Holds the lock: a session being started has its
-    route before its container."""
+    session's network, listening at its current address. Sessions being started are left
+    alone: their route exists before their container."""
     with LOCK:
         _tidy(template)
 
@@ -362,17 +402,20 @@ def _tidy(template):
     address = template.router_address(router_info)
     joined = router_info["NetworkSettings"]["Networks"]
     for route, r in routes.items():
+        if route in STARTING:
+            continue
         c = containers.get(r["host"])
         if c is None or c["State"] != "running":
             log(f"{r['host']} has ended; its route is removed")
             _remove(r["host"], route, r["user"])
-        elif r["idle"] > IDLE_SECONDS and not r["running"]:
+        elif r["idle"] > IDLE_SECONDS and r["running"] == 0:
+            # Only an agent that says it works on nothing; one that does not answer is kept.
             log(f"{r['host']} was idle for {r['idle'] // 60} minutes; stopped")
             _remove(r["host"], route, r["user"])
         else:
             if r["host"] not in joined:  # the router was recreated
                 docker("POST", f"/networks/{r['host']}/connect", {"Container": router_info["Id"]}, ok=(200, 403))
-            if r["bind"] != address:
+            if r["bind"] != address or not r.get("forwarding", True):
                 router("PUT", f"/containers/{route}/bind", {"bind": address})
     live = {r["host"] for r in routes.values()}
     # Left by a start that failed half-way, or by a restart. Networks too: Docker's default
@@ -443,16 +486,33 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(e.status, {"error": str(e), **({"code": e.code} if e.code else {})})
 
 
+def _default_cap():
+    """One session per 2 GiB of the machine's memory above 3 GiB for the rest of OmicsBase: a
+    session uses about 1.15 GiB at rest (measured in tests/report_sessions_install.sh) and more
+    while its agent runs code. At least 1, and at most 28, since each session has a network of
+    its own and Docker's default address pools hold about 30 next to compose's two."""
+    gib = docker("GET", "/info")["MemTotal"] / (1 << 30)
+    return max(1, min(28, int((gib - 3) // 2)))
+
+
 def main():
+    global MAX_SESSIONS
+    problems = list(CONFIG_ERRORS)
     if not SECRET:
-        sys.exit("OMICSBASE_LAUNCHER_SECRET is not set")
+        problems.append("OMICSBASE_LAUNCHER_SECRET is not set")
+    if not ROUTER_SECRET:
+        problems.append("OMICSBASE_ROUTER_SECRET is not set")
+    if problems:
+        sys.exit("[launcher] not started: " + "; ".join(problems))
+    if MAX_SESSIONS is None:
+        MAX_SESSIONS = _default_cap()
     Handler.template = Template()
     try:
         tidy(Handler.template)
     except Exception as e:
         log(f"first tidying failed: {e!r}")
     threading.Thread(target=_tidy_loop, args=(Handler.template,), daemon=True).start()
-    log(f"up to {MAX_SESSIONS} sessions, stopped after {IDLE_SECONDS / 60:g} idle minutes")
+    log(f"up to {MAX_SESSIONS} sessions, {PER_USER} per user, stopped after {IDLE_SECONDS / 60:g} idle minutes")
     ThreadingHTTPServer(LISTEN, Handler).serve_forever()
 
 

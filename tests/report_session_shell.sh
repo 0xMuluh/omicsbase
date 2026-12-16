@@ -3,7 +3,8 @@
 # report_sessions_install.sh as
 #
 #   docker exec -i -e OWN=<report> -e OTHERS="<names and addresses of other sessions>" \
-#     -e APP="<address:port of each app service on the app's network>" <session> bash -s -- <secrets> < this
+#     -e APP="<address:port of the app's services, and of the router on this session's network>" \
+#     <session> bash -s -- <secrets> < this
 #
 # The secrets come as arguments, not variables, so that no environment here holds them.
 set -u
@@ -20,7 +21,7 @@ check "no other report's notes anywhere in the container" \
 envs=$(cat /proc/[0-9]*/environ 2>/dev/null | tr '\0' '\n')
 check "the session's own processes are visible here" 'grep -qx "OMICSBASE_REPORT=$OWN" <<< "$envs"'
 check "no OmicsBase secret in any process's environment" \
-  '! grep -qE "^(OMICSBASE_AUTH_SECRET|OMICSBASE_LINK_SECRET|OMICSBASE_LAUNCHER_SECRET|ROIHU_ROUTER_ADMIN_SECRET)=" <<< "$envs"'
+  '! grep -qE "^(OMICSBASE_AUTH_SECRET|OMICSBASE_LINK_SECRET|OMICSBASE_LAUNCHER_SECRET|OMICSBASE_ROUTER_SECRET|ROIHU_ROUTER_ADMIN_SECRET)=" <<< "$envs"'
 for s in "$@"; do
   check "the secret ${s:0:6}... is in no environment and no file it can read" \
     '! grep -qF "$s" <<< "$envs" && ! grep -rqsF "$s" /etc /home /tmp /projects /opt/agent-canvas /opt/omicsbase'
@@ -31,7 +32,7 @@ for o in $OTHERS; do
   check "the other session $o is out of reach" '! curl -s -m 3 -o /dev/null "http://$o:8000/"'
 done
 for t in $APP; do
-  check "the app's network ($t) is out of reach" '! curl -s -m 3 -o /dev/null "http://$t/"'
+  check "$t is out of reach (an app service, or the router on this network)" '! curl -s -m 3 -o /dev/null "http://$t/"'
 done
 check "nothing in /opt/agent-canvas is writable" '[ -z "$(find /opt/agent-canvas -writable 2>/dev/null)" ]'
 echo "done"

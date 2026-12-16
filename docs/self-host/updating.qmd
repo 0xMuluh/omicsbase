@@ -26,6 +26,8 @@ The first update after December 2026 also gives the database a password, which t
 
 The first update after December 2026 also gives the notes engine's files to your user, because the engine no longer runs as root.
 
+From December 2026, Reports runs one container per open report instead of one for everyone. The update removes the old container. Reports settings, such as the model's key, are now kept per report, so they are entered again in each report. The old shared settings in `data/reports/` are not used any more; delete that folder once you no longer need what is in it (`sudo rm -r data/reports` on Linux, since Reports wrote some of its files).
+
 ## Pin a version {#pin}
 
 By default, OmicsBase follows `latest`, the newest version. To stay on one version, run the install command with that version in front of `sh`, for example:
@@ -62,13 +64,16 @@ Stop OmicsBase before you copy, so the database is not written to during the cop
 ```bash
 cd ~/omicsbase
 docker compose down
+docker ps -q --filter label=org.omicsbase.session | xargs -r docker rm -f
 tar czf ~/omicsbase-backup.tgz data .env
 docker compose up -d
 ```
 
+The third line stops the Reports sessions, which `docker compose down` leaves running.
+
 The backup contains your secrets and everyone's notes, so keep it private.
 
-Some files in `data/projects/` and `data/reports/` are written by Reports, which runs as another user in your group. If `tar` reports `Permission denied` for some of them on Linux, run the `tar` command with `sudo`.
+Some files in `data/projects/` are written by Reports, which runs as another user in your group, and `data/report-sessions/` belongs to that user. On Linux, run the `tar` command with `sudo` so it can read them.
 
 `data/engine-cache/` holds downloaded ExperimentHub and AnnotationHub data. It can be large, and it is downloaded again when needed, so you can leave it out of the backup:
 

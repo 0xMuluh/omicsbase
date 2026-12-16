@@ -1,18 +1,17 @@
-# Reports' login check. A user who attached a machine of their own carries a route cookie:
-# reports-link answers with that machine's tunnel port and session key, and the request goes
-# there. Every other request (except a CORS pre-flight) must carry a valid OmicsBase launch
-# ticket or the gateway's signed cookie (the gateway's /api/omicsbase/auth) and goes on to
-# the Reports container on this machine.
+# Reports' login check. The app opens a user's Reports with a one-time link (/roihu/open),
+# which sets a route cookie; reports-link answers each request carrying it with the port and
+# session key of that user's Reports (a report's session container on this machine, or the
+# user's own machine), and the request goes there. Everything else is refused: there is no
+# Reports on this machine that a request without a route reaches.
 :3001 {
 	# One route block keeps these rules in the order written (Caddy sorts bare directives).
 	route {
 		@link_router path /roihu/open /roihu/close
 		reverse_proxy @link_router reports-link:18095
 
-		# Only reports-link may name a port. The session key is replaced by reports-link's for
-		# a request going to a machine and left alone for the Reports page on this machine,
-		# which sends its own.
+		# Only reports-link may name a port or a session key.
 		request_header -X-Roihu-Port
+		request_header -X-Session-API-Key
 		@routed header_regexp Cookie (^|;\s*)roihu_route=
 		forward_auth @routed reports-link:18095 {
 			uri /check
@@ -23,13 +22,6 @@
 		@machine header X-Roihu-Port *
 		reverse_proxy @machine reports-link:{http.request.header.X-Roihu-Port}
 
-		@needs_login not method OPTIONS
-		forward_auth @needs_login reports:8000 {
-			uri /api/omicsbase/auth
-			# Send the check as a plain request even when the original is a WebSocket.
-			header_up -Upgrade
-			header_up -Connection
-		}
-		reverse_proxy reports:8000
+		respond "Open Reports from your report in OmicsBase." 401
 	}
 }

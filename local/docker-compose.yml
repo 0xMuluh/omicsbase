@@ -49,8 +49,10 @@ services:
       # Notes run on the engine below, or on your own server when ENGINE_URL is set in .env.
       - ENGINE_URL=${ENGINE_URL:-http://engine:8001}
       - PROJECTS_DIR=/app/projects
-      # Reports runs in the container below, behind the reports-gate login check.
-      - OMICSBASE_REPORTS_MODE=local
+      # Reports: one container per open report, started by reports-launcher, behind reports-gate.
+      - OMICSBASE_REPORTS_MODE=containers
+      - OMICSBASE_REPORTS_LAUNCHER_URL=http://reports-launcher:18097
+      - OMICSBASE_REPORTS_LAUNCHER_SECRET=${OMICSBASE_LAUNCHER_SECRET:?run install.sh or set OMICSBASE_LAUNCHER_SECRET in .env}
       - OMICSBASE_OPENHANDS_PUBLIC_URL=${OMICSBASE_REPORTS_URL:-http://localhost:3001}
       # "Use my own computer": users' machines, through the reports-link service.
       - ROIHU_ROUTER_URL=http://reports-link:18096
@@ -151,33 +153,11 @@ services:
       - ./data/knowledge:/app/custom-knowledge:ro
     command: ["python3", "-m", "engine.server"]
 
-  # The Reports agent and viewer. Not published itself: the page carries the agent's
-  # session key, so it is reached only through reports-gate.
-  reports:
-    image: ghcr.io/0xmuluh/omicsbase-reports:${OMICSBASE_VERSION:-latest}
-    # Built for Intel/AMD only; ARM machines (Apple-silicon Macs) run it emulated.
-    platform: linux/amd64
-    restart: unless-stopped
-    group_add:
-      - "${GID:-1000}"
-    environment:
-      - AGENT_CANVAS_BASE_PATH=/
-      - AGENT_CANVAS_ALLOW_LAN_SESSION_KEY=true
-      - OMICSBASE_AUTH_SECRET=${OMICSBASE_AUTH_SECRET:?run install.sh or set OMICSBASE_AUTH_SECRET in .env}
-      - DOMAIN_CLIENT=${OMICSBASE_URL:-http://localhost:3080}
-      - OMICSBASE_OPENHANDS_PUBLIC_URL=${OMICSBASE_REPORTS_URL:-http://localhost:3001}
-      - VSCODE_PORT=18002
-      - OH_ENABLE_VSCODE=false
-      - OMICSBASE_ADDONS_DISABLED=${OMICSBASE_ADDONS_DISABLED:-}
-      # No provider keys: each user adds their own in Reports' settings.
-    volumes:
-      # Only the report folders: notes stay with the app and the engine.
-      - ./data/projects/users:/projects/users
-      - ./data/reports:/home/openhands/.openhands
-
-  # "Use my own computer": each user's Reports on a machine of their own. Keeps the users'
-  # routes and dials out to their machines, one tunnel each; reports-gate asks it which
-  # machine a request belongs to. The same image as Reports, so nothing extra to download.
+  # Routes each browser to its Reports: a report's session container on this machine, or a
+  # user's own machine ("Use my own computer", one tunnel each, dialled out from here).
+  # reports-gate asks it which one a request belongs to. It listens only at its address on
+  # the app's network, not on the session networks it joins. The same image as Reports, so
+  # nothing extra to download.
   reports-link:
     image: ghcr.io/0xmuluh/omicsbase-reports:${OMICSBASE_VERSION:-latest}
     # Built for Intel/AMD only; ARM machines (Apple-silicon Macs) run it emulated.
@@ -187,19 +167,20 @@ services:
     entrypoint: ["python3", "/opt/omicsbase/roihu_router.py", "serve"]
     environment:
       - ROIHU_ROUTER_STATE=/state
-      - ROIHU_ROUTER_HOST=0.0.0.0
-      - ROIHU_ROUTER_ADMIN_HOST=0.0.0.0
+      - ROIHU_ROUTER_HOST=reports-link
+      - ROIHU_ROUTER_ADMIN_HOST=reports-link
+      - ROIHU_ROUTER_LINK_HOST=reports-link
       - ROIHU_ROUTER_ADMIN_SECRET=${OMICSBASE_LINK_SECRET:?run install.sh or set OMICSBASE_LINK_SECRET in .env}
-      - ROIHU_ROUTER_CHECK_FALLBACK=1
       - ROIHU_PUBLIC_URL=${OMICSBASE_REPORTS_URL:-http://localhost:3001}
       - ROIHU_APP_URL=${OMICSBASE_URL:-http://localhost:3080}
     volumes:
       - ./data/reports-link:/state
 
-  # Reports sessions: one container of the Reports image per open report, with only that
-  # report's folder, a home of its own and a network that only reports-link shares
+  # Reports: one container of the Reports image per open report, with only that report's
+  # folder, a home of its own and a network that only reports-link shares
   # (reports_launcher.py). The only service with the Docker socket; it starts every session
-  # from one fixed template, and sessions cannot reach it.
+  # from one fixed template, and sessions cannot reach it. Its own secret, which reports-link
+  # does not hold.
   reports-launcher:
     image: ghcr.io/0xmuluh/omicsbase-reports:${OMICSBASE_VERSION:-latest}
     # Built for Intel/AMD only; ARM machines (Apple-silicon Macs) run it emulated.
@@ -214,13 +195,18 @@ services:
     depends_on:
       - reports-link
     environment:
-      - OMICSBASE_LAUNCHER_SECRET=${OMICSBASE_LINK_SECRET:?run install.sh or set OMICSBASE_LINK_SECRET in .env}
+      - OMICSBASE_LAUNCHER_SECRET=${OMICSBASE_LAUNCHER_SECRET:?run install.sh or set OMICSBASE_LAUNCHER_SECRET in .env}
+      - OMICSBASE_ROUTER_SECRET=${OMICSBASE_LINK_SECRET:?run install.sh or set OMICSBASE_LINK_SECRET in .env}
       - GID=${GID:-1000}
+      - DOMAIN_CLIENT=${OMICSBASE_URL:-http://localhost:3080}
       - OMICSBASE_ADDONS_DISABLED=${OMICSBASE_ADDONS_DISABLED:-}
-      # At most this many sessions at once on this machine, each with this much memory and
-      # processors; a session nobody has used for this many minutes, with its agent idle, stops.
-      # Each session has a network of its own: Docker's default address pools hold about 30.
-      - OMICSBASE_REPORTS_MAX_SESSIONS=${OMICSBASE_REPORTS_MAX_SESSIONS:-10}
+      # At most this many sessions at once on this machine (empty: one per 2 GB of memory
+      # above 3 GB, at most 28, since each session has a network of its own and Docker's
+      # default address pools hold about 30), and this many of one user; each with this much
+      # memory and processors. A session nobody has used for this many minutes, with its agent
+      # idle, stops.
+      - OMICSBASE_REPORTS_MAX_SESSIONS=${OMICSBASE_REPORTS_MAX_SESSIONS:-}
+      - OMICSBASE_REPORTS_SESSIONS_PER_USER=${OMICSBASE_REPORTS_SESSIONS_PER_USER:-3}
       - OMICSBASE_REPORTS_SESSION_MEMORY=${OMICSBASE_REPORTS_SESSION_MEMORY:-4g}
       - OMICSBASE_REPORTS_SESSION_CPUS=${OMICSBASE_REPORTS_SESSION_CPUS:-2}
       - OMICSBASE_REPORTS_IDLE_MINUTES=${OMICSBASE_REPORTS_IDLE_MINUTES:-30}
@@ -229,15 +215,14 @@ services:
       - ./data/projects:/data/projects
       - ./data/report-sessions:/data/report-sessions
 
-  # Lets a request through to Reports only with a valid OmicsBase ticket or the signed
-  # cookie the gateway sets after one.
+  # Lets a request through to Reports only with the route cookie of a session the user opened
+  # from the app (reports-link checks it); everything else is refused.
   reports-gate:
     image: caddy:2.10-alpine
     restart: unless-stopped
     ports:
       - "127.0.0.1:3001:3001"
     depends_on:
-      - reports
       - reports-link
     volumes:
       - ./reports-gate.Caddyfile:/etc/caddy/Caddyfile:ro

@@ -139,17 +139,18 @@ A local installation cannot be reached from outside, so the direction is reverse
 2. The user pastes the string on the Reports page.
 3. The installation's `reports-link` service (the same router) keeps a tunnel open to that computer.
 
-A local installation also has its own Reports container. It sits behind `reports-gate`, a small Caddy that lets a request through only with a valid OmicsBase ticket or the gateway's signed cookie.
+A local installation also runs Reports on its own machine, one container per open report, as Roihu runs one job per report. The `reports-launcher` service starts each one from a fixed template (`docker/openhands/reports_launcher.py`): that report's folder only, a home of its own (`data/report-sessions/<user>/<report>/home`), the gateway in the Roihu mode with no OmicsBase secret, no capabilities, memory, processor and process limits, and a network of its own that only `reports-link` joins. `reports-link` gives the session a route, as for a Roihu job, and forwards the route's port to the container. The launcher is the only service with the Docker socket; it is on the app's network, which sessions cannot reach, and takes only a user and a report id from the app.
 
-The container sees only the report folders (`data/projects/users`), not the notes, and its user has no sudo. All its agents run as that one user, so the users of one installation can read each other's reports from inside it, and the agent can read the container's `OMICSBASE_AUTH_SECRET`. **Use my own computer** gives a person a Reports session of their own, but in a local installation the installation opens the connection to that computer, so it works only for computers the installation can reach.
+`reports-gate`, a small Caddy, lets a request through only with a route cookie from a one-time open link, which `reports-link` checks; everything else is refused. **Use my own computer** gives a person a Reports session on their own computer, but in a local installation the installation opens the connection to that computer, so it works only for computers the installation can reach.
 
 ## Secrets between the parts {#auth}
 
 | Secret | Shared by | What it protects |
 | --- | --- | --- |
 | `OMICSBASE_ENGINE_SECRET` | LibreChat and the notes engine | All of LibreChat's calls to the engine. LibreChat also signs the browser's cookie for the engine with it. When it is empty, both sides use `OMICSBASE_AUTH_SECRET`. |
-| `OMICSBASE_AUTH_SECRET` | LibreChat and a Reports container that serves several users | Short-lived launch tickets that LibreChat gives the browser for Reports. Compose does not start without it. |
-| Router secret | LibreChat and the router | LibreChat's calls to the router: new routes, pairing codes, open links, sign-out. LibreChat reads it from `ROIHU_ROUTER_SECRET`. In a local install it is `OMICSBASE_LINK_SECRET`. |
+| `OMICSBASE_AUTH_SECRET` | LibreChat | LibreChat's own signatures. No Reports session holds it. Compose does not start without it. |
+| Router secret | LibreChat, the router and the launcher | Calls to the router: new routes, pairing codes, open links, sign-out. LibreChat reads it from `ROIHU_ROUTER_SECRET`. In a local install it is `OMICSBASE_LINK_SECRET`. |
+| `OMICSBASE_LAUNCHER_SECRET` | LibreChat and the launcher (local install) | LibreChat's calls to start and stop Reports sessions. The router does not hold it. |
 | Session key | One Reports session | The agent and the gateway in that session. Caddy adds it to each request. |
 | Relay credential | One route | That route's tunnel port on the relay, and nothing else. |
 

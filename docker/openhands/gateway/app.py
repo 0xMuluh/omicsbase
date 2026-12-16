@@ -26,12 +26,14 @@ from gateway.freelimit import watch_free_limits
 
 app = FastAPI(title="OmicsBase OpenHands Gateway", version="1.0.0")
 
-# Credentialed cross-origin requests come only from the OmicsBase app (DOMAIN_CLIENT).
-# On Roihu the job's session key guards every request and the app's origin is not set.
-if ROIHU:
+# Credentialed cross-origin requests come only from the OmicsBase app (DOMAIN_CLIENT), also in a
+# session container of a server install, which the launcher gives the app's address. A Roihu
+# job is not given it: there the job's session key guards every request.
+APP_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("DOMAIN_CLIENT", "").split(",") if o.strip()]
+if ROIHU and not APP_ORIGINS:
     origins = {"allow_origin_regex": r"https?://.*"}
 else:
-    origins = {"allow_origins": [o.strip().rstrip("/") for o in os.environ.get("DOMAIN_CLIENT", "").split(",") if o.strip()]}
+    origins = {"allow_origins": APP_ORIGINS}
 app.add_middleware(
     CORSMiddleware,
     **origins,

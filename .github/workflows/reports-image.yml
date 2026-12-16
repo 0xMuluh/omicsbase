@@ -24,6 +24,10 @@ on:
         description: Push the image when the checks pass
         type: boolean
         default: false
+      measure:
+        description: Also measure the sessions' memory at rest (adds a minute)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -106,8 +110,10 @@ jobs:
             '/opt/agent-venv/bin/python -m pip install -q pytest >/dev/null && /opt/agent-venv/bin/python -m pytest -q -p no:cacheprovider tests/test_gateway_*.py tests/test_roihu_router.py tests/test_reports_launcher.py'
       # Reports on a server install, one container per report (reports_launcher.py), with the
       # local install's compose file: isolation from each agent's shell, the gate, the cap, the
-      # idle stop, "Use my own computer", and start time and memory in the job summary.
+      # idle stop, "Use my own computer", and start time (and memory, when asked) in the job summary.
       - name: Reports sessions install test
+        env:
+          MEASURE_MEMORY: ${{ inputs.measure && '1' || '' }}
         run: tests/report_sessions_install.sh "$BASE_TAG" "$REGISTRY_IMAGE:$TAG"
       - name: Push
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push)

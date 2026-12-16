@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install test for Reports sessions on a server install (docker/openhands/reports_launcher.py),
+# Install test for Reports on a local or server install (docker/openhands/reports_launcher.py),
 # run by reports-image.yml with the images it built:
 #
 #   tests/report_sessions_install.sh <Reports image> <Roihu image>
@@ -7,11 +7,12 @@
 # local/docker-compose.yml's Reports services in a scratch folder: two users, three reports,
 # each in a container of its own. From each agent's shell (report_session_shell.sh, run with
 # docker exec as the agent's user in the session's container) the other user's folder, the
-# other report's folder, OmicsBase's secrets and the other containers must be out of reach, and a
-# skill planted in one session must be missing from the others. Then the whole path through
-# reports-gate with an open link, the cap, a stop and restart, "Use my own computer", the shared
-# Reports container of the local install, and the idle stop. Start times and memory at rest
-# are written to the job summary.
+# other report's folder, OmicsBase's secrets, the other containers, the app's services and the
+# router's ports on the session's own network must be out of reach, and a skill planted in one
+# session must be missing from the others. Then the whole path through reports-gate with an
+# open link, that nothing answers without one (a launch ticket included), the caps, a stop and
+# restart, "Use my own computer" and the idle stop. Start times go to the job summary, and
+# memory at rest too when MEASURE_MEMORY is set (reports-image.yml, run by hand).
 set -uo pipefail
 image=$1 machine_image=$2
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -21,13 +22,13 @@ docker tag "$image" ghcr.io/0xmuluh/omicsbase-reports:sessions-test
 
 A=aaaaaaaaaaaaaaaaaaaaaaaa B=bbbbbbbbbbbbbbbbbbbbbbbb C=cccccccccccccccccccccccc
 A1=a1a1a1a1a1a1a1a1a1a1a1a1 A2=a2a2a2a2a2a2a2a2a2a2a2a2 B1=b1b1b1b1b1b1b1b1b1b1b1b1 B2=b2b2b2b2b2b2b2b2b2b2b2b2
-secret=$(openssl rand -hex 32) auth_secret=$(openssl rand -hex 32)
+secret=$(openssl rand -hex 32) auth_secret=$(openssl rand -hex 32) launcher_secret=$(openssl rand -hex 32)
 
 cp "$repo/local/docker-compose.yml" "$repo/local/reports-gate.Caddyfile" "$work/"
 cd "$work" || exit 1
 # As install.sh makes them; the app makes report folders group-writable.
-mkdir -p data/projects/users data/reports data/reports-link data/report-sessions
-chmod 2775 data/projects data/projects/users data/reports
+mkdir -p data/projects/users data/reports-link data/report-sessions
+chmod 2775 data/projects data/projects/users
 for ur in $A/$A1 $A/$A2 $B/$B1 $B/$B2; do
   mkdir -p "data/projects/users/$ur" && chmod 2775 "data/projects/users/${ur%/*}" "data/projects/users/$ur"
   echo "note of ${ur#*/}" > "data/projects/users/$ur/note-${ur#*/}.txt"
@@ -36,6 +37,7 @@ cat > .env <<EOF
 OMICSBASE_VERSION=sessions-test
 OMICSBASE_AUTH_SECRET=$auth_secret
 OMICSBASE_LINK_SECRET=$secret
+OMICSBASE_LAUNCHER_SECRET=$launcher_secret
 MONGO_PASSWORD=unused
 MEILI_MASTER_KEY=unused
 RAG_DB_PASSWORD=unused
@@ -43,6 +45,7 @@ UID=$(id -u)
 GID=$(id -g)
 OMICSBASE_REPORTS_MAX_SESSIONS=3
 OMICSBASE_REPORTS_SESSION_MEMORY=3g
+OMICSBASE_REPORTS_SESSIONS_PER_USER=2
 EOF
 compose() { docker compose -p sessions "$@"; }
 
@@ -68,9 +71,9 @@ trap finish EXIT
 
 up=$(compose up -d reports-gate reports-launcher 2>&1) || die "the Reports services did not start: $up"
 # Requests as the app makes them, from the app's network: reports-link has curl.
-call() { compose exec -T reports-link curl -sS -H "Authorization: Bearer $secret" -H "Content-Type: application/json" "$@"; }
-admin() { call "http://localhost:18096$1" "${@:2}"; }
-launcher() { call "http://reports-launcher:18097$1" "${@:2}"; }
+call() { compose exec -T reports-link curl -sS -H "Authorization: Bearer $1" -H "Content-Type: application/json" "${@:2}"; }
+admin() { call "$secret" "http://reports-link:18096$1" "${@:2}"; }
+launcher() { call "$launcher_secret" "http://reports-launcher:18097$1" "${@:2}"; }
 code() { "$@" -o /dev/null -w '%{http_code}'; }
 for _ in $(seq 90); do
   [ "$(code launcher /sessions -X DELETE 2>/dev/null)" = 404 ] && break
@@ -99,14 +102,16 @@ read -r rB1 hB1 sB1 < <(start $B $B1) || die "B1 did not start"
 echo "started: A1 $hA1 in ${sA1} s, A2 $hA2 in ${sA2} s, B1 $hB1 in ${sB1} s"
 
 ip_of() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
-app_ip() { docker inspect -f '{{(index .NetworkSettings.Networks "sessions_default").IPAddress}}' "sessions-$1-1"; }
-# The app's services by address: inside a session, the name "reports" is the session itself.
-app="$(app_ip reports):8000 $(app_ip reports-launcher):18097 $(app_ip reports-link):18095 $(app_ip reports-link):18096"
+net_ip() { docker inspect -f "{{(index .NetworkSettings.Networks \"$2\").IPAddress}}" "$1"; }
+# The app's services by address (inside a session, the name "reports" is the session itself),
+# and the router where a session meets it: its own network, which the router joins.
+app="$(net_ip sessions-reports-launcher-1 sessions_default):18097 $(net_ip sessions-reports-link-1 sessions_default):18095 $(net_ip sessions-reports-link-1 sessions_default):18096"
+router_here() { local r; r=$(net_ip sessions-reports-link-1 "$1"); echo "$r:18095 $r:18096 $(for p in $(seq 18100 18105); do printf '%s:%s ' "$r" "$p"; done)"; }
 from_shell() {  # name, container, own report, other containers
   local others="" o out
   for o in $4; do others+=" $o $(ip_of "$o")"; done
-  out=$(docker exec -i -e OWN="$3" -e OTHERS="$others" -e APP="$app" "$2" \
-    bash -s -- "$auth_secret" "$secret" < "$repo/tests/report_session_shell.sh" 2>&1)
+  out=$(docker exec -i -e OWN="$3" -e OTHERS="$others" -e APP="$app $(router_here "$2")" "$2" \
+    bash -s -- "$auth_secret" "$secret" "$launcher_secret" < "$repo/tests/report_session_shell.sh" 2>&1)
   sed -E "s/^(ok   |FAIL) /\1 $1: /" <<< "$out" | grep -v '^done$'
   failed=$((failed + $(grep -c '^FAIL' <<< "$out")))
   grep -qx done <<< "$out" || { echo "FAIL  $1: the checks did not finish"; failed=$((failed + 1)); }
@@ -140,21 +145,52 @@ check "gate: A1's page answers through the gate" \
 check "gate: A1's agent answers through the gate" \
   'curl -fsS -H "Cookie: roihu_route=$tA1" http://localhost:3001/api/conversations/count | grep -qx "[0-9][0-9]*"'
 check "gate: the open link works once" '[ "$(code curl -sS "$url")" = 403 ]'
-check "gate: without a cookie or a ticket nothing answers" \
-  'case $(code curl -sS http://localhost:3001/api/conversations/count) in 401|403) true ;; *) false ;; esac'
+# The idle stop asks each agent how many conversations run; the agent server knows the filter
+# (an unknown status is refused, so the filter is not ignored).
+check "gate: A1's agent counts its running conversations" \
+  'curl -fsS -H "Cookie: roihu_route=$tA1" "http://localhost:3001/api/conversations/count?status=running" | grep -qx "[0-9][0-9]*"'
+check "gate: A1's agent refuses a status it does not know" \
+  '[ "$(code curl -sS -H "Cookie: roihu_route=$tA1" "http://localhost:3001/api/conversations/count?status=nonsense")" = 422 ]'
 
-# One session per report, the cap of 3, a fixed template, and stops by the owner only.
+# Nothing on this machine answers without a route: no shared Reports container, so a launch
+# ticket signed with OmicsBase's secret, as the app made them for it, gets nothing.
+ticket=$(docker run --rm --entrypoint /opt/agent-venv/bin/python -e S="$auth_secret" ghcr.io/0xmuluh/omicsbase-reports:sessions-test \
+  -c "import jwt, os, time
+print(jwt.encode({'sub': '$A', 'purpose': 'launch', 'project_id': '$A1', 'aud': 'omicsbase-openhands', 'iss': 'librechat',
+                  'exp': int(time.time()) + 300}, os.environ['S'], algorithm='HS256'))")
+check "gate: a launch ticket was made for the next checks" '[ -n "$ticket" ]'
+for path in / /api/conversations/count "/api/omicsbase/session"; do
+  check "gate: without a route nothing answers $path, with or without a ticket" \
+    '[ "$(code curl -sS "http://localhost:3001$path")" = 401 ] &&
+     [ "$(code curl -sS -H "Authorization: Bearer $ticket" "http://localhost:3001$path?ticket=$ticket")" = 401 ] &&
+     [ "$(code curl -sS -H "Cookie: roihu_route=forged" -H "Authorization: Bearer $ticket" "http://localhost:3001$path")" = 401 ]'
+done
+check "no Reports container with every user's folders or OmicsBase's secret" \
+  '[ -z "$(compose ps -aq reports 2>/dev/null)" ] &&
+   ! docker ps -q | xargs -r docker inspect -f "{{.Name}} {{range .Mounts}}{{.Source}} {{end}}" |
+       grep -v "^/sessions-reports-launcher-1 " | grep -qE "$work/data/projects(/users)?/? " &&
+   ! docker ps -q | xargs -r docker inspect -f "{{range .Config.Env}}{{println .}}{{end}}" | grep -qF "$auth_secret"'
+
+# One session per report, two per user, the cap of 3, a fixed template, and stops by the
+# owner only.
 check "launcher: a second session of a report is refused" \
   '[ "$(code launcher /sessions -d "{\"user\":\"$A\",\"report\":\"$A1\"}")" = 409 ]'
+check "launcher: a user with two sessions gets no third" \
+  'launcher /sessions -d "{\"user\":\"$A\",\"report\":\"$B2\"}" | jq -e ".code == \"user_full\""'
 check "launcher: a fourth session is refused at the cap of 3" \
-  '[ "$(code launcher /sessions -d "{\"user\":\"$B\",\"report\":\"$B2\"}")" = 503 ]'
+  'launcher /sessions -d "{\"user\":\"$B\",\"report\":\"$B2\"}" | jq -e ".code == \"full\""'
 check "launcher: a request naming a path is refused" \
   '[ "$(code launcher /sessions -d "{\"user\":\"$B\",\"report\":\"../$A/$A1\"}")" = 400 ]'
+check "launcher: the router's secret does not start sessions" \
+  '[ "$(code call "$secret" http://reports-launcher:18097/sessions -d "{\"user\":\"$C\",\"report\":\"$B2\"}")" = 401 ]'
 check "launcher: another user cannot stop A2" '[ "$(code launcher "/sessions/$rA2?user=$B" -X DELETE)" = 404 ]'
 
-# Memory at rest, a minute after the last check.
-sleep 60
-memory=$(docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' "$hA1" "$hA2" "$hB1" sessions-reports-1)
+# Memory at rest, a minute after the last check; only when asked (reports-image.yml by hand).
+memory=
+if [ -n "${MEASURE_MEMORY:-}" ]; then
+  sleep 60
+  memory=$(docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' "$hA1" "$hA2" "$hB1")
+fi
 
 # Stop A2 and start it again: its home and folder stay, still without anything from A1.
 check "launcher: A2 stops, with its network" \
@@ -184,12 +220,11 @@ tC=$(cookie "$(admin "/routes/$rC/link" -X POST -d "{\"user\":\"$C\"}" | jq -r .
 check "own computer: its agent answers through the gate" \
   'curl -fsS -H "Cookie: roihu_route=$tC" http://localhost:3001/api/conversations/count | grep -qx "[0-9][0-9]*"'
 
-# The shared Reports container of the local install, with a launch ticket as the app makes it.
-ticket=$(compose exec -T reports /opt/agent-venv/bin/python -c "import jwt, os, time
-print(jwt.encode({'sub': '$A', 'aud': 'omicsbase-openhands', 'iss': 'librechat', 'exp': int(time.time()) + 300},
-                 os.environ['OMICSBASE_AUTH_SECRET'], algorithm='HS256'))")
-check "local install: the shared Reports page answers through the gate with a ticket" \
-  '[ "$(code curl -sS -H "Authorization: Bearer $ticket" http://localhost:3001/)" = 200 ]'
+# The linked machine's tunnel listens on the app's network only, not where sessions meet the
+# router.
+rA1ip=$(net_ip sessions-reports-link-1 "$hA1")
+check "own computer: A1's session cannot reach any tunnel of the router" \
+  "docker exec $hA1 bash -c 'for p in \$(seq 18100 18109); do ! curl -s -m 2 -o /dev/null http://$rA1ip:\$p/ || exit 1; done'"
 
 # The idle stop: the launcher again, with one idle minute; nobody uses the sessions now.
 echo OMICSBASE_REPORTS_IDLE_MINUTES=1 >> .env
@@ -211,11 +246,13 @@ check "own computer: the linked machine stays" '[ "$(admin "/routes/$rC?user=$C"
   echo "### Reports sessions, one container per report"
   echo
   echo "Start, from the request to the launcher until the session's page answers: A1 ${sA1} s, A2 ${sA2} s, B1 ${sB1} s, A2 again ${sA2b} s."
-  echo
-  echo "Memory at rest, a minute after the checks (\`docker stats\`; the last line is the shared Reports container of the local install):"
-  echo
-  echo '```'
-  echo "$memory"
-  echo '```'
+  if [ -n "$memory" ]; then
+    echo
+    echo "Memory at rest, a minute after the checks (\`docker stats\`):"
+    echo
+    echo '```'
+    echo "$memory"
+    echo '```'
+  fi
 } >> "$summary"
-echo "$memory"
+[ -z "$memory" ] || echo "$memory"
