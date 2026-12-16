@@ -169,14 +169,22 @@ def test_a_new_report_home_takes_only_the_users_settings(world):
     assert oct(home.stat().st_mode & 0o777) == "0o700"
 
 
-@pytest.mark.parametrize("user, report, status", [
-    ("u1", REPORT, 400), (USER, "../" + REPORT, 400), (USER, "e" * 24, 404),
-])
-def test_only_an_existing_report_folder_gets_a_session(world, user, report, status):
+@pytest.mark.parametrize("user, report", [("u1", REPORT), (USER, "../" + REPORT), (USER, REPORT + "/..")])
+def test_only_ids_name_a_session(world, user, report):
     launcher, template, docker, router, _ = world
     with pytest.raises(launcher.Refused) as refused:
         launcher.start(template, user, report)
-    assert refused.value.status == status and docker.containers == {} and router.routes == {}
+    assert refused.value.status == 400 and docker.containers == {} and router.routes == {}
+
+
+def test_a_report_without_a_folder_gets_one_in_its_users_folder(world):
+    launcher, template, docker, router, _ = world
+    new_user = "e" * 24
+    launcher.start(template, new_user, REPORT)
+    folder = Path(os.environ["OMICSBASE_LAUNCHER_PROJECTS"]) / "users" / new_user / REPORT
+    assert folder.is_dir() and oct(folder.stat().st_mode & 0o7777) == "0o2775"
+    [body] = [c["body"] for c in docker.containers.values()]
+    assert body["HostConfig"]["Binds"][0] == f"/srv/ob/data/projects/users/{new_user}/{REPORT}:/projects/{REPORT}"
 
 
 def test_a_report_folder_that_is_a_link_gets_no_session(world, tmp_path):
@@ -198,7 +206,7 @@ def test_one_session_per_report_and_a_cap_for_the_server(world):
     launcher.start(template, OTHER, REPORT)
     with pytest.raises(launcher.Refused) as full:
         launcher.start(template, USER, SECOND)
-    assert full.value.status == 503 and "2" in str(full.value)
+    assert full.value.status == 503 and full.value.code == "full" and "2" in str(full.value)
 
 
 def test_stop_removes_container_network_and_route_of_that_user_only(world):

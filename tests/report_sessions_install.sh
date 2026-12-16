@@ -37,6 +37,8 @@ OMICSBASE_VERSION=sessions-test
 OMICSBASE_AUTH_SECRET=$auth_secret
 OMICSBASE_LINK_SECRET=$secret
 MONGO_PASSWORD=unused
+MEILI_MASTER_KEY=unused
+RAG_DB_PASSWORD=unused
 UID=$(id -u)
 GID=$(id -g)
 OMICSBASE_REPORTS_MAX_SESSIONS=3
@@ -53,7 +55,7 @@ finish() {
   if [ "$failed" -ne 0 ]; then
     compose logs --no-color reports-launcher reports-link reports-gate 2>&1 | tail -n 200
     for h in $(docker ps -aq --filter label=org.omicsbase.session); do docker logs --tail 50 "$h" 2>&1; done
-    docker logs --tail 50 obs-machine 2>&1
+    docker inspect obs-machine >/dev/null 2>&1 && docker logs --tail 50 obs-machine 2>&1
   fi
   docker ps -aq --filter label=org.omicsbase.session | xargs -r docker rm -f >/dev/null 2>&1
   docker rm -f obs-machine >/dev/null 2>&1
@@ -64,7 +66,7 @@ finish() {
 }
 trap finish EXIT
 
-compose up -d reports-gate reports-launcher || die "the Reports services did not start"
+up=$(compose up -d reports-gate reports-launcher 2>&1) || die "the Reports services did not start: $up"
 # Requests as the app makes them, from the app's network: reports-link has curl.
 call() { compose exec -T reports-link curl -sS -H "Authorization: Bearer $secret" -H "Content-Type: application/json" "$@"; }
 admin() { call "http://localhost:18096$1" "${@:2}"; }

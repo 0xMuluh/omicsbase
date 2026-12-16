@@ -18,15 +18,16 @@ Sessions that no browser has used for OMICSBASE_REPORTS_IDLE_MINUTES and whose a
 nothing are stopped; at most OMICSBASE_REPORTS_MAX_SESSIONS run at once. This service is the only
 one with the Docker socket and is on the app's network only, which sessions cannot reach.
 
-    POST   /sessions            {"user", "report"} -> 201 {"route", "report"}; 404 no such
-                                report folder; 409 the report has a session; 503 the limit is
-                                reached or Docker failed
+    POST   /sessions            {"user", "report"} -> 201 {"route", "report"}, making the
+                                report folder if it has none; 409 the report has a session; 503
+                                with {"code": "full"} when every session is in use, without it
+                                when Docker failed
     DELETE /sessions/<route>?user=                  -> 204; 404
 
 Requests carry `Authorization: Bearer <OMICSBASE_LAUNCHER_SECRET>`. Settings, from the
 environment: OMICSBASE_REPORTS_MAX_SESSIONS (10), OMICSBASE_REPORTS_IDLE_MINUTES (30),
 OMICSBASE_REPORTS_SESSION_MEMORY (4g), OMICSBASE_REPORTS_SESSION_CPUS (2), GID (the install's
-group, which sessions join to write report folders), OMICSBASE_SESSION_ENV (names of variables
+group, in which sessions run to write report folders), OMICSBASE_SESSION_ENV (names of variables
 passed on to sessions, comma-separated) and OMICSBASE_SESSION_MOUNTS (paths this service has
 mounted that sessions get read-only at the same place, colon-separated).
 """
@@ -100,9 +101,13 @@ def log(message):
 
 
 class Refused(Exception):
-    def __init__(self, status, message):
+    """A request refused: the status, a message, and for the app a stable code where it needs one
+    ("full": every session of the server is in use)."""
+
+    def __init__(self, status, message, code=None):
         super().__init__(message)
         self.status = status
+        self.code = code
 
 
 # Docker Engine API over the socket.
@@ -237,17 +242,32 @@ def _run_once(template, name, entrypoint, binds, timeout=180):
         docker("DELETE", f"/containers/{name}?force=1", ok=(204, 404))
 
 
+def _report_folder(user, report):
+    """The report's folder, made as the app's are (owner and group of data/projects/users,
+    group-writable) when the report has none yet, as reports.sbatch makes it on Roihu."""
+    folder = PROJECTS / user / report
+    owner = PROJECTS.stat()
+    for d in (folder.parent, folder):
+        if d.is_symlink():
+            raise Refused(404, "this report has no folder")
+        if not d.exists():
+            d.mkdir()
+            os.chown(d, owner.st_uid, owner.st_gid)
+            d.chmod(0o2775)
+    if not folder.is_dir():
+        raise Refused(404, "this report has no folder")
+    return folder
+
+
 def start(template, user, report):
     if not (OBJECT_ID.match(str(user)) and OBJECT_ID.match(str(report))):
         raise Refused(400, "user and report ids required")
-    folder = PROJECTS / user / report
-    if folder.is_symlink() or not folder.is_dir():
-        raise Refused(404, "this report has no folder")
     with LOCK:
+        folder = _report_folder(user, report)
         running = [c for c in _session_containers() if c["Labels"].get(LABEL) != "prep" and c["State"] == "running"]
         if len(running) >= MAX_SESSIONS:
             raise Refused(503, f"all {MAX_SESSIONS} Reports sessions of this server are in use; "
-                               "stop one of yours, or try again later")
+                               "stop one of yours, or try again later", code="full")
         name = SESSION_PREFIX + secrets.token_hex(8)
         home = HOMES / user / report / "home"
         if not home.is_dir():
@@ -398,7 +418,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             self._reply(201, start(self.template, str(body.get("user", "")), str(body.get("report", ""))))
         except Refused as e:
-            self._reply(e.status, {"error": str(e)})
+            self._reply(e.status, {"error": str(e), **({"code": e.code} if e.code else {})})
         except Exception as e:
             log(f"start failed: {e!r}")
             self._reply(503, {"error": "the session could not be started"})
@@ -415,7 +435,7 @@ class Handler(BaseHTTPRequestHandler):
             stop(parts[1], user)
             self._reply(204)
         except Refused as e:
-            self._reply(e.status, {"error": str(e)})
+            self._reply(e.status, {"error": str(e), **({"code": e.code} if e.code else {})})
 
 
 def main():
