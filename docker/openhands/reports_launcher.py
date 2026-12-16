@@ -264,7 +264,12 @@ def start(template, user, report):
         raise Refused(400, "user and report ids required")
     with LOCK:
         folder = _report_folder(user, report)
-        running = [c for c in _session_containers() if c["Labels"].get(LABEL) != "prep" and c["State"] == "running"]
+        # Before the cap: on a full server, the user's own open session is the answer, not "full".
+        status, data = router("GET", f"/routes?user={quote(str(user))}")
+        if status == 200 and any(r["meta"].get("kind") == "container" and r["meta"].get("report") == report
+                                 for r in data.get("routes", [])):
+            raise Refused(409, "this report already has a session")
+        running =[c for c in _session_containers() if c["Labels"].get(LABEL) != "prep" and c["State"] == "running"]
         if len(running) >= MAX_SESSIONS:
             raise Refused(503, f"all {MAX_SESSIONS} Reports sessions of this server are in use; "
                                "stop one of yours, or try again later", code="full")

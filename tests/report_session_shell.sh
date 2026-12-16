@@ -3,7 +3,7 @@
 # report_sessions_install.sh as
 #
 #   docker exec -i -e OWN=<report> -e OTHERS="<names and addresses of other sessions>" \
-#     -e ROUTER=<reports-link's address on the app's network> <session> bash -s -- <secrets> < this
+#     -e APP="<address:port of each app service on the app's network>" <session> bash -s -- <secrets> < this
 #
 # The secrets come as arguments, not variables, so that no environment here holds them.
 set -u
@@ -30,7 +30,7 @@ check "the internet is reachable" 'curl -fsS -m 15 -o /dev/null https://pypi.org
 for o in $OTHERS; do
   check "the other session $o is out of reach" '! curl -s -m 3 -o /dev/null "http://$o:8000/"'
 done
-for t in reports:8000 reports-launcher:18097 "$ROUTER:18095" "$ROUTER:18096"; do
+for t in $APP; do
   check "the app's network ($t) is out of reach" '! curl -s -m 3 -o /dev/null "http://$t/"'
 done
 check "nothing in /opt/agent-canvas is writable" '[ -z "$(find /opt/agent-canvas -writable 2>/dev/null)" ]'

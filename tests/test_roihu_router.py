@@ -285,6 +285,18 @@ def test_a_container_route_forwards_to_the_session_and_does_not_expire(router, n
     assert router.user_routes(OTHER) == []
 
 
+def test_a_closed_forwarder_frees_its_port_for_the_next_session(router):
+    import socket
+    import time
+
+    with socket.create_server(("127.0.0.1", 0)) as probe:
+        port = probe.getsockname()[1]
+    forwarder = router.Forwarder("127.0.0.1", port, "nowhere")
+    time.sleep(0.2)  # until its thread waits in accept()
+    forwarder.close()
+    socket.create_server(("127.0.0.1", port)).close()
+
+
 @pytest.mark.parametrize("user, report, host, bind", [
     ("u1", REPORT, HOST, "127.0.0.5"),
     (USER, "../x", HOST, "127.0.0.5"),

@@ -99,11 +99,13 @@ read -r rB1 hB1 sB1 < <(start $B $B1) || die "B1 did not start"
 echo "started: A1 $hA1 in ${sA1} s, A2 $hA2 in ${sA2} s, B1 $hB1 in ${sB1} s"
 
 ip_of() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
-router_ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "sessions_default").IPAddress}}' sessions-reports-link-1)
+app_ip() { docker inspect -f '{{(index .NetworkSettings.Networks "sessions_default").IPAddress}}' "sessions-$1-1"; }
+# The app's services by address: inside a session, the name "reports" is the session itself.
+app="$(app_ip reports):8000 $(app_ip reports-launcher):18097 $(app_ip reports-link):18095 $(app_ip reports-link):18096"
 from_shell() {  # name, container, own report, other containers
   local others="" o out
   for o in $4; do others+=" $o $(ip_of "$o")"; done
-  out=$(docker exec -i -e OWN="$3" -e OTHERS="$others" -e ROUTER="$router_ip" "$2" \
+  out=$(docker exec -i -e OWN="$3" -e OTHERS="$others" -e APP="$app" "$2" \
     bash -s -- "$auth_secret" "$secret" < "$repo/tests/report_session_shell.sh" 2>&1)
   sed -E "s/^(ok   |FAIL) /\1 $1: /" <<< "$out" | grep -v '^done$'
   failed=$((failed + $(grep -c '^FAIL' <<< "$out")))

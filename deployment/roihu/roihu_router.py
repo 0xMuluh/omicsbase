@@ -515,6 +515,11 @@ class Forwarder:
         _pipe(upstream, client)
 
     def close(self):
+        # On Linux close() alone leaves the port listening while _accept waits in accept().
+        try:
+            self.server.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
         self.server.close()
 
 

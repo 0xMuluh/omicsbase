@@ -207,6 +207,9 @@ def test_one_session_per_report_and_a_cap_for_the_server(world):
     with pytest.raises(launcher.Refused) as full:
         launcher.start(template, USER, SECOND)
     assert full.value.status == 503 and full.value.code == "full" and "2" in str(full.value)
+    with pytest.raises(launcher.Refused) as open_already:  # on a full server too
+        launcher.start(template, USER, REPORT)
+    assert open_already.value.status == 409
 
 
 def test_stop_removes_container_network_and_route_of_that_user_only(world):
