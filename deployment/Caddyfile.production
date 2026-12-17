@@ -109,11 +109,13 @@
         reverse_proxy @chisel 127.0.0.1:18090
 
         # One route per job (roihu-router service). /roihu/open swaps a one-time code for a
-        # signed cookie; /check turns a valid cookie into that job's tunnel port and session
-        # key. Port and key headers from the browser are dropped first.
+        # signed cookie of that route; /check turns the cookie a request is for into that job's
+        # tunnel port and session key. Port and key headers from the browser are dropped first.
+        # The Reports page calls its own route at /r/<route>/..., taken off after /check, so
+        # reports open in several tabs keep their jobs. Ship with the router of the same commit.
         @roihu_router path /roihu/open /roihu/close
         reverse_proxy @roihu_router 127.0.0.1:18095
-        @roihu_job header_regexp Cookie (^|;\s*)roihu_route=
+        @roihu_job header_regexp Cookie (^|;\s*)roihu_route(_[a-f0-9]{16})?=
         route @roihu_job {
             request_header -X-Roihu-Port
             request_header -X-Session-API-Key
@@ -123,6 +125,7 @@
                 header_up -Upgrade
                 header_up -Connection
             }
+            uri path_regexp ^/r/[a-f0-9]{16}(/|$) /
             reverse_proxy 127.0.0.1:{http.request.header.X-Roihu-Port}
         }
 

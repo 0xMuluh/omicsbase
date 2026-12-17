@@ -10,6 +10,14 @@ the job; Caddy asks `/check` on every request, and only a valid,
 unexpired token yields the job's port and session key, which Caddy adds to the request.
 The cookie holds neither the port nor the key.
 
+Each route has a cookie of its own (`roihu_route_<route>`), so reports open in several tabs
+of one browser each keep their session. The open page gives the Reports page in that tab the
+session as a backend at `/r/<route>` on this host, so the page's own calls name their route;
+Caddy takes the prefix off after `/check`. Other requests (the page itself, its report
+viewer, OmicsBase's calls with a launch ticket) go to the route of the report or conversation
+they name, or that the page they come from names, else to the newest. A request only ever
+reaches a route whose cookie the browser holds.
+
     roihu_router.py serve          # check service for Caddy (127.0.0.1:18095) and the
                                    # private interface for OmicsBase (Docker network, :18096)
     roihu_router.py add <user> <hours>   # new route; prints its relay settings and key
@@ -36,7 +44,6 @@ import socket
 import sys
 import threading
 import time
-from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -54,7 +61,15 @@ ADMIN_LISTEN = (os.environ.get("ROIHU_ROUTER_ADMIN_HOST", "172.18.0.1"), 18096)
 # Where linked machines' tunnels listen. A local install names this service (as for the two
 # above), so they listen on the app's network only and not on the session networks it joins.
 LINK_HOST = os.environ.get("ROIHU_ROUTER_LINK_HOST", "0.0.0.0")
+# One cookie per route, roihu_route_<route>; a plain roihu_route is from before (one route
+# per browser) and still opens its route.
 COOKIE = "roihu_route"
+ROUTE_COOKIE = re.compile(r"^roihu_route_([a-f0-9]{16})$")
+# The route a request names: the Reports page's own calls go to /r/<route>/...
+PREFIX = re.compile(r"^/r/([a-f0-9]{16})(?=/|$)")
+CONVERSATION_ID = re.compile(r"^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$")
+# The Reports page's backend entries: one per route, and the one from before.
+BACKEND = "omicsbase-roihu"
 PUBLIC_URL = os.environ.get("ROIHU_PUBLIC_URL", "https://openhands.omicsbase.utu.fi")
 APP_URL = os.environ.get("ROIHU_APP_URL", "https://omicsbase.utu.fi")
 # Local installs: a request without a valid route cookie goes on to the local Reports
@@ -75,45 +90,54 @@ PAIRING_LENGTH = 10
 # the compute node can reach the job's port), so the browser needs a registered backend
 # carrying some key. It gets a placeholder; Caddy replaces it with the job's real key.
 # Opened in a hidden frame by the OmicsBase workspace, the page reports back instead of
-# loading the agent.
+# loading the agent. The backend is the route's own (`/r/<route>` on this host), and it is
+# selected in this tab only (sessionStorage; localStorage is the default for new tabs), so a
+# report opened in another tab leaves this one alone. Entries of routes this browser no longer
+# holds, and the single entry from before, are dropped.
 OPEN_PAGE = """<!doctype html><meta charset="utf-8"><title>Opening Reports</title>
 <script>
-const id = "omicsbase-roihu";
+const id = %(id)s, drop = %(drop)s;
 let list = [];
-try { list = JSON.parse(localStorage.getItem("openhands-backends") || "[]").filter(b => b.id !== id); } catch (e) {}
-list.unshift({id, name: "Reports", host: location.origin, apiKey: "set-by-omicsbase", kind: "local"});
+try { list = JSON.parse(localStorage.getItem("openhands-backends") || "[]").filter(b => b.id !== id && !drop.includes(b.id)); } catch (e) {}
+list.unshift({id, name: "Reports", host: location.origin + %(prefix)s, apiKey: "set-by-omicsbase", kind: "local"});
 localStorage.setItem("openhands-backends", JSON.stringify(list));
 const sel = JSON.stringify({backendId: id});
 localStorage.setItem("openhands-active-backend", sel);
 sessionStorage.setItem("openhands-active-backend", sel);
 if (window.parent !== window) {
-  window.parent.postMessage({type: "omicsbase:roihu-open"}, "%s");
+  window.parent.postMessage({type: "omicsbase:roihu-open"}, %(app)s);
 } else {
   location.replace("/");
 }
-</script>""" % APP_URL
-# Undoes the open page after a disconnect: in a local install the user's machine and the
-# Reports on this machine share one address, so the page must stop using the session's backend.
+</script>"""
+# Undoes the open page for routes that have ended (a stopped session, a disconnected
+# machine): their backends, and a tab's selection of one, are dropped; live ones stay.
 CLOSE_PAGE = """<!doctype html><meta charset="utf-8"><title>Closing Reports</title>
 <script>
-const id = "omicsbase-roihu";
+const drop = %(drop)s;
 try {
-  const list = JSON.parse(localStorage.getItem("openhands-backends") || "[]").filter(b => b.id !== id);
+  const list = JSON.parse(localStorage.getItem("openhands-backends") || "[]").filter(b => !drop.includes(b.id));
   localStorage.setItem("openhands-backends", JSON.stringify(list));
 } catch (e) {}
 for (const store of [localStorage, sessionStorage]) {
   try {
-    if ((JSON.parse(store.getItem("openhands-active-backend") || "null") || {}).backendId === id) {
+    if (drop.includes((JSON.parse(store.getItem("openhands-active-backend") || "null") || {}).backendId)) {
       store.removeItem("openhands-active-backend");
     }
   } catch (e) {}
 }
 if (window.parent !== window) {
-  window.parent.postMessage({type: "omicsbase:roihu-closed"}, "%s");
+  window.parent.postMessage({type: "omicsbase:roihu-closed"}, %(app)s);
 } else {
-  location.replace("%s/");
+  location.replace(%(home)s);
 }
-</script>""" % (APP_URL, APP_URL)
+</script>"""
+
+
+def _html(template, **values):
+    return (template % {k: json.dumps(v) for k, v in {"app": APP_URL, "home": f"{APP_URL}/", **values}.items()}).encode()
+
+
 LOCK = threading.Lock()
 # Container sessions (reports_launcher.py): names the launcher gives, ids of users and reports,
 # and the port their page server listens on in the container.
@@ -154,30 +178,167 @@ def _live(r):
 
 
 def sign(job, expires, generation=0):
-    claims = {"j": job, "e": expires, "g": generation}
+    # "i", when the cookie was made: with several routes, a request that names none goes to the
+    # newest.
+    claims = {"j": job, "e": expires, "g": generation, "i": int(time.time())}
     body = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
     mac = hmac.new(_secret(), body.encode(), hashlib.sha256).hexdigest()
     return f"{body}.{mac}"
 
 
-def verify(token):
-    """Return the route for a valid, unexpired token, else None."""
+def _token(token, routes=None):
+    """The claims and route of a valid, unexpired token, else None."""
     try:
         body, mac = token.split(".")
         good = hmac.new(_secret(), body.encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(mac, good):
             return None
         claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        route = (_load(ROUTES, {}) if routes is None else routes).get(claims.get("j"))
     except Exception:
         return None
-    route = _load(ROUTES, {}).get(claims.get("j"))
     if not route or claims.get("e", 0) < time.time() or not _live(route):
         return None
     # Signing out raises the route's cookie generation, which ends every older cookie.
     if claims.get("g", 0) != route.get("cookie_generation", 0):
         return None
-    LAST_SEEN[claims["j"]] = time.time()
-    return route
+    return claims, route
+
+
+def verify(token):
+    """Return the route for a valid, unexpired token, else None."""
+    found = _token(token)
+    if found is None:
+        return None
+    LAST_SEEN[found[0]["j"]] = time.time()
+    return found[1]
+
+
+def _cookies(header):
+    """Cookie names and values; the first of a name wins, as the browser sends the most
+    specific first."""
+    out = {}
+    for part in (header or "").split(";"):
+        name, sep, value = part.strip().partition("=")
+        if sep:
+            out.setdefault(name, value)
+    return out
+
+
+def held(header):
+    """The routes this browser holds a valid cookie for, {route: (route data, made at)}, and the
+    names of its route cookies that open nothing any more."""
+    routes = _load(ROUTES, {})
+    found, dead = {}, []
+    for name, value in _cookies(header).items():
+        named = ROUTE_COOKIE.match(name)
+        if not named and name != COOKIE:
+            continue
+        claims = _token(value, routes)
+        # A route's cookie opens that route only.
+        if claims and (not named or named.group(1) == claims[0]["j"]):
+            found[claims[0]["j"]] = (claims[1], claims[0].get("i", 0))
+        else:
+            dead.append(name)
+    return found, dead
+
+
+def _newest(routes, jobs):
+    jobs = list(jobs)
+    return max(jobs, key=lambda j: (routes[j][1], j)) if jobs else None
+
+
+def _for_report(routes, report):
+    """The route of the report's own session, else a machine of the user's (it serves every
+    report)."""
+    own = [j for j, (r, _) in routes.items() if r["meta"].get("report") == report]
+    machines = [j for j, (r, _) in routes.items() if r["meta"].get("kind") in ("attached", "linked")]
+    return _newest(routes, own or machines)
+
+
+# The route each conversation was found on, so a session is asked once; in memory only.
+CONVERSATIONS = {}
+
+
+def _has_conversation(r, conversation):
+    conn = http.client.HTTPConnection(_bind(r), r["port"], timeout=3)
+    try:
+        conn.request("GET", f"/api/conversations/{conversation}", headers={"X-Session-API-Key": r["session_key"]})
+        return conn.getresponse().status == 200
+    except OSError:
+        return False
+    finally:
+        conn.close()
+
+
+def _for_conversation(routes, conversation):
+    """The route whose session has the conversation: each is asked, newest first."""
+    job = CONVERSATIONS.get(conversation)
+    if job in routes:
+        return job
+    for job in sorted(routes, key=lambda j: (routes[j][1], j), reverse=True):
+        if _has_conversation(routes[job][0], conversation):
+            if len(CONVERSATIONS) >= 10000:
+                CONVERSATIONS.clear()
+            CONVERSATIONS[conversation] = job
+            return job
+    return None
+
+
+def _by_ids(routes, path):
+    """A route for the first report or conversation id in the path that one of them has."""
+    for part in path.split("/"):
+        if OBJECT_ID.match(part):
+            job = _for_report(routes, part)
+        elif CONVERSATION_ID.match(part):
+            job = _for_conversation(routes, part)
+        else:
+            continue
+        if job:
+            return job
+    return None
+
+
+def _ticket_report(authorization):
+    """The report named by an OmicsBase launch ticket (Authorization: Bearer <ticket>). Its
+    signature is not checked here: it only picks among routes this browser already holds."""
+    token = (authorization or "").removeprefix("Bearer ").strip()
+    try:
+        body = token.split(".")[1]
+        report = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))).get("project_id")
+    except Exception:
+        return None
+    return report if isinstance(report, str) and OBJECT_ID.match(report) else None
+
+
+def choose(cookie, uri, authorization="", referer=""):
+    """The route a request is for, among those this browser holds a valid cookie for; None when
+    there is none, or the route the request names is not one of them.
+
+    One route: that one, as with one cookie per browser. Several (reports open in several
+    tabs): the route in a /r/<route> prefix; else the first report or conversation id in the
+    path that a route has, the report in OmicsBase's launch ticket, the route, report or
+    conversation of the page that made the request (Referer); else the newest."""
+    routes, _ = held(cookie)
+    path = urlsplit(uri or "").path
+    named = PREFIX.match(path)
+    if named:
+        job = named.group(1) if named.group(1) in routes else None
+    elif len(routes) <= 1:
+        job = next(iter(routes), None)
+    else:
+        report = _ticket_report(authorization)
+        page = urlsplit(referer or "").path
+        page_named = PREFIX.match(page)
+        job = (_by_ids(routes, path)
+               or (report and _for_report(routes, report))
+               or (page_named and page_named.group(1) in routes and page_named.group(1))
+               or _by_ids(routes, page)
+               or _newest(routes, routes))
+    if not job:
+        return None
+    LAST_SEEN[job] = time.time()
+    return routes[job][0]
 
 
 def _sync_authfile(routes):
@@ -657,15 +818,33 @@ def remove(job, user=None):
     return False
 
 
+def _backends(cookies):
+    """The Reports page's backend entries for these route cookies, and always the single entry
+    from before, which names no route."""
+    return [BACKEND] + [f"{BACKEND}-{m.group(1)}" for m in map(ROUTE_COOKIE.match, cookies) if m]
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def _page(self, body, cookies):
+        self.send_response(200)
+        for cookie in cookies:
+            self.send_header("Set-Cookie", f"{cookie}; Path=/; Secure; HttpOnly; SameSite=Lax")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         url = urlsplit(self.path)
         if url.path == "/check":
-            cookie = SimpleCookie(self.headers.get("Cookie", ""))
-            route = verify(cookie[COOKIE].value) if COOKIE in cookie else None
+            # Caddy's forward_auth passes the request's own path in X-Forwarded-Uri.
+            route = choose(self.headers.get("Cookie", ""), self.headers.get("X-Forwarded-Uri", ""),
+                           self.headers.get("Authorization", ""), self.headers.get("Referer", ""))
             if route is None:
                 self.send_response(204 if CHECK_FALLBACK else 401)
                 self.end_headers()
@@ -676,28 +855,22 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
         elif url.path == "/roihu/open":
             token = use_open_code(parse_qs(url.query).get("c", [""])[0])
-            if token is None:
+            found = token and _token(token)
+            if not found:
                 self.send_response(403)
                 self.end_headers()
                 return
-            body = OPEN_PAGE.encode()
-            self.send_response(200)
-            self.send_header("Set-Cookie", f"{COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Lax")
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            job = found[0]["j"]
+            # The browser's cookies of ended routes go, with their backends in the page.
+            _, dead = held(self.headers.get("Cookie", ""))
+            dead = [name for name in dead if name != f"{COOKIE}_{job}"]
+            self._page(_html(OPEN_PAGE, id=f"{BACKEND}-{job}", prefix=f"/r/{job}", drop=_backends(dead)),
+                       [f"{COOKIE}_{job}={token}"] + [f"{name}=; Max-Age=0" for name in dead])
         elif url.path == "/roihu/close":
-            body = CLOSE_PAGE.encode()
-            self.send_response(200)
-            self.send_header("Set-Cookie", f"{COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax")
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            # Only routes that have ended are closed: the app calls this after a stop, and
+            # reports open in other tabs keep their sessions.
+            _, dead = held(self.headers.get("Cookie", ""))
+            self._page(_html(CLOSE_PAGE, drop=_backends(dead)), [f"{name}=; Max-Age=0" for name in dead])
         else:
             self.send_response(404)
             self.end_headers()

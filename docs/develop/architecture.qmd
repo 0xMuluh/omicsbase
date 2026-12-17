@@ -114,8 +114,8 @@ Sessions are started and reached through these services:
 5. If the project has no image for the current release yet, LibreChat submits `deployment/roihu/pull_image.sbatch`. This job converts the published image into an Apptainer image.
 6. LibreChat submits `deployment/roihu/reports.sbatch`. The job runs under the user's own Roihu account.
 7. In the job, the agent and the gateway listen only on the compute node's loopback address. A chisel client dials out to the relay.
-8. To open Reports, LibreChat gets a one-time link from the router. The router swaps it for a signed `roihu_route` cookie on the Reports host.
-9. On every request, Caddy asks the router's `/check` endpoint. For a valid cookie, the router returns the tunnel port and the session key. Caddy adds the key and sends the request through the tunnel.
+8. To open Reports, LibreChat gets a one-time link from the router. The router swaps it for a signed cookie of that route (`roihu_route_<route>`) on the Reports host, and gives the Reports page in that tab the session as its backend at `/r/<route>`.
+9. On every request, Caddy asks the router's `/check` endpoint. The router picks the route the request is for among those whose cookie the browser holds: the one in a `/r/<route>` prefix, else the report or conversation the request or the page it comes from names, or the report in LibreChat's launch ticket, else the newest. It returns that route's tunnel port and session key. Caddy takes the prefix off, adds the key and sends the request through the tunnel. Reports open in several tabs of one browser so keep their own sessions.
 
 The session key never reaches the browser. Inside the job, the gateway runs with `OMICSBASE_GATEWAY_MODE=roihu`. It serves our editor, report viewer and render endpoint, and checks the session key on every request.
 
@@ -141,7 +141,7 @@ A local installation cannot be reached from outside, so the direction is reverse
 
 A local installation also runs Reports on its own machine, one container per open report, as Roihu runs one job per report. The `reports-launcher` service starts each one from a fixed template (`docker/openhands/reports_launcher.py`): that report's folder only, a home of its own (`data/report-sessions/<user>/<report>/home`), the gateway in the Roihu mode with no OmicsBase secret, no capabilities, memory, processor and process limits, and a network of its own that only `reports-link` joins. `reports-link` gives the session a route, as for a Roihu job, and forwards the route's port to the container. The launcher is the only service with the Docker socket; it is on the app's network, which sessions cannot reach, and takes only a user and a report id from the app.
 
-`reports-gate`, a small Caddy, lets a request through only with a route cookie from a one-time open link, which `reports-link` checks; everything else is refused. **Use my own computer** gives a person a Reports session on their own computer, but in a local installation the installation opens the connection to that computer, so it works only for computers the installation can reach.
+`reports-gate`, a small Caddy, lets a request through only with a route cookie from a one-time open link, which `reports-link` checks, and sends it to the route it is for, as on Roihu; everything else is refused, except the app's pre-flight checks, which it answers itself. **Use my own computer** gives a person a Reports session on their own computer, but in a local installation the installation opens the connection to that computer, so it works only for computers the installation can reach.
 
 ## Secrets between the parts {#auth}
 

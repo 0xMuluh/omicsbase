@@ -224,6 +224,9 @@ services:
       - "127.0.0.1:3001:3001"
     depends_on:
       - reports-link
+    environment:
+      # The app's address, for the answer to its pre-flight checks.
+      - OMICSBASE_APP_URL=${OMICSBASE_URL:-http://localhost:3080}
     volumes:
       - ./reports-gate.Caddyfile:/etc/caddy/Caddyfile:ro
 

@@ -332,3 +332,122 @@ def test_linked_machines_listen_where_the_install_says(router, monkeypatch):
     assert router._bind(linked) == "127.0.0.7" and router._bind({"port": 18151}) == "127.0.0.1"
     monkeypatch.setattr(router, "LINK_HOST", "localhost")
     assert router._bind(linked) == "127.0.0.1"
+
+
+# Reports open in several tabs of one browser: one cookie per route.
+RA, RB, CID = "a" * 24, "b" * 24, "0123456789abcdef0123456789abcdef"
+
+
+@pytest.fixture
+def page_server(router):
+    """The router's check service; get(path, headers) -> (status, Set-Cookie values, body)."""
+    import http.client
+    import threading
+    from http.server import ThreadingHTTPServer
+    server = ThreadingHTTPServer(("127.0.0.1", 0), router.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def get(path, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("GET", path, headers=headers or {})
+        res = conn.getresponse()
+        return res.status, res.msg.get_all("Set-Cookie") or [], res.read().decode()
+
+    yield get
+    server.shutdown()
+
+
+def two_tabs(router, monkeypatch):
+    """u1 opens report RA, then RB (a later cookie); u2 has a route of their own."""
+    t0 = router.time.time()
+    a = router.create_route("u1", 1, {"report": RA})["route"]
+    b = router.create_route("u1", 1, {"report": RB})["route"]
+    other = router.create_route("u2", 1, {"report": RA})["route"]
+    ta = cookie_for(router, a, "u1")
+    monkeypatch.setattr(router.time, "time", lambda: t0 + 10)
+    tb = cookie_for(router, b, "u1")
+    jar = f"roihu_route_{a}={ta}; theme=dark; roihu_route_{b}={tb}"
+    return a, b, other, ta, tb, jar
+
+
+def test_each_tab_reaches_its_own_route(router, monkeypatch):
+    a, b, other, ta, tb, jar = two_tabs(router, monkeypatch)
+    asked = []
+    monkeypatch.setattr(router, "_has_conversation", lambda r, c: asked.append(c) or (r["meta"]["report"] == RA and c == CID))
+    port = {j: r["port"] for j, r in router._load(router.ROUTES, {}).items()}
+
+    def to(uri, **headers):
+        r = router.choose(jar, uri, headers.get("authorization", ""), headers.get("referer", ""))
+        return r and [j for j, p in port.items() if p == r["port"]][0]
+
+    # The Reports page names its route; opening B did not take over A's tab.
+    assert to(f"/r/{a}/api/conversations?limit=20") == a and to(f"/r/{b}/sockets/events/x") == b
+    # OmicsBase's calls: the report in the path or in the launch ticket.
+    assert to(f"/api/omicsbase/report/{RA}/status") == a and to(f"/api/omicsbase/report/{RB}/site/index.html") == b
+    ticket = "h." + router.base64.urlsafe_b64encode(router.json.dumps({"project_id": RA}).encode()).decode().rstrip("=") + ".s"
+    assert to("/api/omicsbase/session", authorization=f"Bearer {ticket}") == a
+    # The report viewer and the page itself, by conversation: the sessions are asked once.
+    assert to(f"/api/omicsbase/report/{CID}") == a and to(f"/conversations/{CID}?embedded=true") == a
+    assert asked.count(CID) <= 2
+    # What the report viewer loads, by the page it comes from.
+    assert to("/assets/app.js", referer=f"http://reports/api/omicsbase/report/{CID}/") == a
+    assert to("/api/omicsbase/editor/default", referer=f"http://reports/r/{a}/api/omicsbase/editor/") == a
+    # Nothing named: the newest.
+    assert to("/") == b
+    # Only routes whose cookie the browser holds.
+    assert to(f"/r/{other}/api/conversations") is None
+    assert to("/r/0123456789abcdef/api/conversations") is None
+    assert router.choose(f"roihu_route_{b}={ta}", f"/r/{a}/x") is None  # A's token under B's name
+    assert router.choose("", "/") is None and router.choose(f"roihu_route_{a}=forged.x", "/") is None
+
+
+def test_one_route_works_as_before_and_an_ended_one_falls_away(router, monkeypatch):
+    a, b, _, ta, _, jar = two_tabs(router, monkeypatch)
+    route = lambda cookie, uri: router.choose(cookie, uri)
+    # A browser with one route, also with the cookie from before: everything goes there.
+    assert route(f"roihu_route={ta}", "/api/conversations/count")["meta"]["report"] == RA
+    assert route(f"roihu_route_{a}={ta}", f"/api/omicsbase/report/{RB}/status")["meta"]["report"] == RA
+    # B is stopped: A's tab still reaches A, reloaded too.
+    router.LAST_SEEN.clear()
+    assert router.remove(b, "u1")
+    assert route(jar, f"/r/{b}/api/conversations") is None
+    assert route(jar, f"/r/{a}/api/conversations")["meta"]["report"] == RA
+    assert route(jar, "/")["meta"]["report"] == RA
+    assert set(router.LAST_SEEN) == {a}  # only the route used keeps its session from idling
+
+
+def test_open_sets_a_cookie_per_route_and_close_clears_only_ended_ones(router, page_server, monkeypatch):
+    a, b, _, ta, tb, jar = two_tabs(router, monkeypatch)
+    c = router.create_route("u1", 1, {"report": "c" * 24})["route"]
+    status, cookies, page = page_server(f"/roihu/open?c={router.open_link(c, 'u1').split('c=')[1]}", {"Cookie": jar})
+    assert status == 200 and len(cookies) == 1 and cookies[0].startswith(f"roihu_route_{c}=")
+    assert "HttpOnly" in cookies[0] and "Secure" in cookies[0]
+    assert f'"omicsbase-roihu-{c}"' in page and f'"/r/{c}"' in page and "sessionStorage" in page
+    assert f"omicsbase-roihu-{a}" not in page  # A's backend stays in the page's list
+    assert router.remove(b, "u1")
+    status, cookies, page = page_server("/roihu/close", {"Cookie": jar})
+    assert status == 200 and [x.split(";")[0] for x in cookies] == [f"roihu_route_{b}="]
+    assert f'"omicsbase-roihu-{b}"' in page and f"omicsbase-roihu-{a}" not in page
+    status, cookies, _ = page_server(f"/roihu/open?c={router.open_link(c, 'u1').split('c=')[1]}", {"Cookie": jar})
+    assert f"roihu_route_{b}=; Max-Age=0" in [x.split("; Path")[0] for x in cookies]
+
+
+def test_check_takes_the_path_caddy_passes(router, monkeypatch):
+    import http.client
+    import threading
+    from http.server import ThreadingHTTPServer
+    a, b, _, _, _, jar = two_tabs(router, monkeypatch)
+    routes = router._load(router.ROUTES, {})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), router.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def check(uri):
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("GET", "/check", headers={"Cookie": jar, "X-Forwarded-Uri": uri})
+        res = conn.getresponse()
+        return res.status, res.getheader("X-Roihu-Port"), res.getheader("X-Session-API-Key")
+
+    assert check(f"/r/{a}/api/x") == (200, str(routes[a]["port"]), routes[a]["session_key"])
+    assert check(f"/r/{b}/api/x") == (200, str(routes[b]["port"]), routes[b]["session_key"])
+    assert check("/r/0123456789abcdef/api/x") == (401, None, None)
+    server.shutdown()

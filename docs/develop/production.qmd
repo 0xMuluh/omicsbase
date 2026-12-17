@@ -204,7 +204,7 @@ The router and the relay run as systemd services on the VM. The router keeps its
 ### Update the router {#roihu-router}
 
 1. Copy the current file to a backup next to it.
-2. Copy the new `deployment/roihu/roihu_router.py` into place.
+2. Copy the new `deployment/roihu/roihu_router.py` into place. A router with one cookie per route (from December 2026) needs the Reports block of `deployment/Caddyfile.production` of the same commit, which matches those cookies and takes the `/r/<route>` prefix off; reload Caddy with it in the same step.
 3. Restart the service:
 
    ```bash

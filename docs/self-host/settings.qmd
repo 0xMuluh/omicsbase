@@ -203,7 +203,7 @@ Each report that someone opens in Reports gets a container of its own. It holds 
 
 A session uses about 1.2 GB of memory at rest and more while its agent runs code. For about ten sessions at once, give the server 32 GB.
 
-Reports settings, such as the model's key, are kept per report: a person enters them again in each new report. One browser shows one Reports session at a time; opening a second report's Reports in another tab stops the first tab from working until it is opened again.
+Reports settings, such as the model's key, are kept per report: a person enters them again in each new report. Several reports can be open in tabs of one browser, each with its own session.
 
 **Use my own computer** on the Reports page gives a person a Reports session on their own computer, but here the server opens the connection to that computer, so it works only for computers the server can reach, such as machines on the same network. See [Architecture](../develop/architecture.qmd).
 

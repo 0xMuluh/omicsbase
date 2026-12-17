@@ -1,7 +1,9 @@
-# Reports' login check. The app opens a user's Reports with a one-time link (/roihu/open),
-# which sets a route cookie; reports-link answers each request carrying it with the port and
-# session key of that user's Reports (a report's session container on this machine, or the
-# user's own machine), and the request goes there. Everything else is refused: there is no
+# Reports' login check. The app opens a report's Reports with a one-time link (/roihu/open),
+# which sets a cookie for that report's route; reports-link answers each request carrying one
+# with the port and session key of the route it is for (a report's session container on this
+# machine, or the user's own machine), and the request goes there. Reports open in several
+# tabs each keep their own route: the Reports page calls its session at /r/<route>/..., which
+# is taken off here once reports-link has checked it. Everything else is refused: there is no
 # Reports on this machine that a request without a route reaches.
 :3001 {
 	# One route block keeps these rules in the order written (Caddy sorts bare directives).
@@ -9,16 +11,27 @@
 		@link_router path /roihu/open /roihu/close
 		reverse_proxy @link_router reports-link:18095
 
+		# The app calls Reports cross-site with its launch ticket; the browser's pre-flight check
+		# carries no cookie, so it is answered here.
+		@preflight method OPTIONS
+		header @preflight Access-Control-Allow-Origin "{$OMICSBASE_APP_URL}"
+		header @preflight Access-Control-Allow-Credentials true
+		header @preflight Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE"
+		header @preflight Access-Control-Allow-Headers "Authorization, Content-Type"
+		header @preflight Vary Origin
+		respond @preflight 204
+
 		# Only reports-link may name a port or a session key.
 		request_header -X-Roihu-Port
 		request_header -X-Session-API-Key
-		@routed header_regexp Cookie (^|;\s*)roihu_route=
+		@routed header_regexp Cookie (^|;\s*)roihu_route(_[a-f0-9]{16})?=
 		forward_auth @routed reports-link:18095 {
 			uri /check
 			copy_headers X-Roihu-Port X-Session-API-Key
 			header_up -Upgrade
 			header_up -Connection
 		}
+		uri path_regexp ^/r/[a-f0-9]{16}(/|$) /
 		@machine header X-Roihu-Port *
 		reverse_proxy @machine reports-link:{http.request.header.X-Roihu-Port}
 
