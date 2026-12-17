@@ -366,7 +366,7 @@ def two_tabs(router, monkeypatch):
     ta = cookie_for(router, a, "u1")
     monkeypatch.setattr(router.time, "time", lambda: t0 + 10)
     tb = cookie_for(router, b, "u1")
-    jar = f"roihu_route_{a}={ta}; theme=dark; roihu_route_{b}={tb}"
+    jar = f"__Host-roihu_route_{a}={ta}; theme=dark; __Host-roihu_route_{b}={tb}"
     return a, b, other, ta, tb, jar
 
 
@@ -397,8 +397,8 @@ def test_each_tab_reaches_its_own_route(router, monkeypatch):
     # Only routes whose cookie the browser holds.
     assert to(f"/r/{other}/api/conversations") is None
     assert to("/r/0123456789abcdef/api/conversations") is None
-    assert router.choose(f"roihu_route_{b}={ta}", f"/r/{a}/x") is None  # A's token under B's name
-    assert router.choose("", "/") is None and router.choose(f"roihu_route_{a}=forged.x", "/") is None
+    assert router.choose(f"__Host-roihu_route_{b}={ta}", f"/r/{a}/x") is None  # A's token under B's name
+    assert router.choose("", "/") is None and router.choose(f"__Host-roihu_route_{a}=forged.x", "/") is None
 
 
 def test_one_route_works_as_before_and_an_ended_one_falls_away(router, monkeypatch):
@@ -406,7 +406,7 @@ def test_one_route_works_as_before_and_an_ended_one_falls_away(router, monkeypat
     route = lambda cookie, uri: router.choose(cookie, uri)
     # A browser with one route, also with the cookie from before: everything goes there.
     assert route(f"roihu_route={ta}", "/api/conversations/count")["meta"]["report"] == RA
-    assert route(f"roihu_route_{a}={ta}", f"/api/omicsbase/report/{RB}/status")["meta"]["report"] == RA
+    assert route(f"__Host-roihu_route_{a}={ta}", f"/api/omicsbase/report/{RB}/status")["meta"]["report"] == RA
     # B is stopped: A's tab still reaches A, reloaded too.
     router.LAST_SEEN.clear()
     assert router.remove(b, "u1")
@@ -420,16 +420,16 @@ def test_open_sets_a_cookie_per_route_and_close_clears_only_ended_ones(router, p
     a, b, _, ta, tb, jar = two_tabs(router, monkeypatch)
     c = router.create_route("u1", 1, {"report": "c" * 24})["route"]
     status, cookies, page = page_server(f"/roihu/open?c={router.open_link(c, 'u1').split('c=')[1]}", {"Cookie": jar})
-    assert status == 200 and len(cookies) == 1 and cookies[0].startswith(f"roihu_route_{c}=")
+    assert status == 200 and len(cookies) == 1 and cookies[0].startswith(f"__Host-roihu_route_{c}=")
     assert "HttpOnly" in cookies[0] and "Secure" in cookies[0]
     assert f'"omicsbase-roihu-{c}"' in page and f'"/r/{c}"' in page and "sessionStorage" in page
     assert f"omicsbase-roihu-{a}" not in page  # A's backend stays in the page's list
     assert router.remove(b, "u1")
     status, cookies, page = page_server("/roihu/close", {"Cookie": jar})
-    assert status == 200 and [x.split(";")[0] for x in cookies] == [f"roihu_route_{b}="]
+    assert status == 200 and [x.split(";")[0] for x in cookies] == [f"__Host-roihu_route_{b}="]
     assert f'"omicsbase-roihu-{b}"' in page and f"omicsbase-roihu-{a}" not in page
     status, cookies, _ = page_server(f"/roihu/open?c={router.open_link(c, 'u1').split('c=')[1]}", {"Cookie": jar})
-    assert f"roihu_route_{b}=; Max-Age=0" in [x.split("; Path")[0] for x in cookies]
+    assert f"__Host-roihu_route_{b}=; Max-Age=0" in [x.split("; Path")[0] for x in cookies]
 
 
 def test_check_takes_the_path_caddy_passes(router, monkeypatch):
@@ -451,3 +451,46 @@ def test_check_takes_the_path_caddy_passes(router, monkeypatch):
     assert check(f"/r/{b}/api/x") == (200, str(routes[b]["port"]), routes[b]["session_key"])
     assert check("/r/0123456789abcdef/api/x") == (401, None, None)
     server.shutdown()
+
+
+def test_a_cookie_without_the_host_prefix_opens_no_route(router, monkeypatch):
+    # A page elsewhere on the parent domain can set roihu_route_<route>, but not __Host-.
+    a, _, _, ta, _, _ = two_tabs(router, monkeypatch)
+    assert router.choose(f"roihu_route_{a}={ta}", f"/r/{a}/x") is None
+    assert router.choose(f"roihu_route_{a}=junk; __Host-roihu_route_{a}={ta}", f"/r/{a}/x") is not None
+
+
+def test_the_route_prefix_wins_over_the_page_it_comes_from(router, monkeypatch):
+    a, b, _, _, _, jar = two_tabs(router, monkeypatch)
+    assert router.choose(jar, f"/r/{a}/x", referer=f"http://reports/r/{b}/")["meta"]["report"] == RA
+    assert router.choose(jar, "/x", referer=f"http://reports/r/{a}/")["meta"]["report"] == RA
+
+
+def test_a_conversation_nobody_has_is_not_asked_about_on_every_request(router, monkeypatch):
+    _, _, _, _, _, jar = two_tabs(router, monkeypatch)
+    asked = []
+    monkeypatch.setattr(router, "_has_conversation", lambda r, c: asked.append(c) and False)
+    for _ in range(5):
+        router.choose(jar, f"/api/omicsbase/report/{CID}")
+    assert len(asked) == 2  # each session once
+    now = router.time.time()
+    monkeypatch.setattr(router.time, "time", lambda: now + router.MISS_SECONDS + 1)
+    router.choose(jar, f"/api/omicsbase/report/{CID}")
+    assert len(asked) == 4
+
+
+def test_close_keeps_the_entry_from_before_while_its_cookie_opens_a_route(router, page_server, monkeypatch):
+    a, _, _, ta, _, _ = two_tabs(router, monkeypatch)
+    _, cookies, page = page_server("/roihu/close", {"Cookie": f"roihu_route={ta}"})
+    assert cookies == [] and '"omicsbase-roihu"' not in page
+    router.remove(a, "u1")
+    _, cookies, page = page_server("/roihu/close", {"Cookie": f"roihu_route={ta}"})
+    assert [x.split(";")[0] for x in cookies] == ["roihu_route="] and '"omicsbase-roihu"' in page
+
+
+def test_the_router_listens_where_it_meets_the_app_and_refuses_ambiguous_names(router, monkeypatch):
+    assert router._address_toward(["127.0.0.1"]) == "127.0.0.1"
+    two = [(2, 1, 6, "", ("172.20.0.2", 0)), (2, 1, 6, "", ("172.21.0.2", 0))]
+    monkeypatch.setattr(router.socket, "getaddrinfo", lambda *a, **k: two)
+    with pytest.raises(SystemExit, match="2 addresses"):
+        router._address("reports-link")

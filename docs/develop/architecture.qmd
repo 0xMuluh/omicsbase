@@ -114,7 +114,7 @@ Sessions are started and reached through these services:
 5. If the project has no image for the current release yet, LibreChat submits `deployment/roihu/pull_image.sbatch`. This job converts the published image into an Apptainer image.
 6. LibreChat submits `deployment/roihu/reports.sbatch`. The job runs under the user's own Roihu account.
 7. In the job, the agent and the gateway listen only on the compute node's loopback address. A chisel client dials out to the relay.
-8. To open Reports, LibreChat gets a one-time link from the router. The router swaps it for a signed cookie of that route (`roihu_route_<route>`) on the Reports host, and gives the Reports page in that tab the session as its backend at `/r/<route>`.
+8. To open Reports, LibreChat gets a one-time link from the router. The router swaps it for a signed cookie of that route (`__Host-roihu_route_<route>`) on the Reports host, and gives the Reports page in that tab the session as its backend at `/r/<route>`.
 9. On every request, Caddy asks the router's `/check` endpoint. The router picks the route the request is for among those whose cookie the browser holds: the one in a `/r/<route>` prefix, else the report or conversation the request or the page it comes from names, or the report in LibreChat's launch ticket, else the newest. It returns that route's tunnel port and session key. Caddy takes the prefix off, adds the key and sends the request through the tunnel. Reports open in several tabs of one browser so keep their own sessions.
 
 The session key never reaches the browser. Inside the job, the gateway runs with `OMICSBASE_GATEWAY_MODE=roihu`. It serves our editor, report viewer and render endpoint, and checks the session key on every request.

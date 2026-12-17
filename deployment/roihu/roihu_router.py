@@ -10,7 +10,7 @@ the job; Caddy asks `/check` on every request, and only a valid,
 unexpired token yields the job's port and session key, which Caddy adds to the request.
 The cookie holds neither the port nor the key.
 
-Each route has a cookie of its own (`roihu_route_<route>`), so reports open in several tabs
+Each route has a cookie of its own (`__Host-roihu_route_<route>`), so reports open in several tabs
 of one browser each keep their session. The open page gives the Reports page in that tab the
 session as a backend at `/r/<route>` on this host, so the page's own calls name their route;
 Caddy takes the prefix off after `/check`. Other requests (the page itself, its report
@@ -44,6 +44,7 @@ import socket
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -58,13 +59,15 @@ PORTS = range(18100, 18200)
 LISTEN = (os.environ.get("ROIHU_ROUTER_HOST", "127.0.0.1"), 18095)
 # OmicsBase backend, from its Docker network only (librechat_default gateway).
 ADMIN_LISTEN = (os.environ.get("ROIHU_ROUTER_ADMIN_HOST", "172.18.0.1"), 18096)
-# Where linked machines' tunnels listen. A local install names this service (as for the two
-# above), so they listen on the app's network only and not on the session networks it joins.
+# Where linked machines' tunnels listen. A local install sets ROIHU_ROUTER_APP_PEER instead (see
+# serve), so all three listen on the app's network only and not on the session networks.
 LINK_HOST = os.environ.get("ROIHU_ROUTER_LINK_HOST", "0.0.0.0")
-# One cookie per route, roihu_route_<route>; a plain roihu_route is from before (one route
-# per browser) and still opens its route.
+# One cookie per route, __Host-roihu_route_<route>: browsers refuse a __Host- cookie set with a
+# Domain, so a page elsewhere on the parent domain cannot plant one that hides it. A plain
+# roihu_route is from before (one route per browser) and still opens its route.
 COOKIE = "roihu_route"
-ROUTE_COOKIE = re.compile(r"^roihu_route_([a-f0-9]{16})$")
+ROUTE_COOKIE_NAME = "__Host-roihu_route_"
+ROUTE_COOKIE = re.compile(r"^__Host-roihu_route_([a-f0-9]{16})$")
 # The route a request names: the Reports page's own calls go to /r/<route>/...
 PREFIX = re.compile(r"^/r/([a-f0-9]{16})(?=/|$)")
 CONVERSATION_ID = re.compile(r"^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$")
@@ -256,12 +259,15 @@ def _for_report(routes, report):
     return _newest(routes, own or machines)
 
 
-# The route each conversation was found on, so a session is asked once; in memory only.
+# The route each conversation was found on, so a session is asked once, and when one was last
+# found nowhere, so an unknown id is asked about again only after MISS_SECONDS; in memory only.
 CONVERSATIONS = {}
+MISSES = {}
+MISS_SECONDS = 10
 
 
 def _has_conversation(r, conversation):
-    conn = http.client.HTTPConnection(_bind(r), r["port"], timeout=3)
+    conn = http.client.HTTPConnection(_bind(r), r["port"], timeout=2)
     try:
         conn.request("GET", f"/api/conversations/{conversation}", headers={"X-Session-API-Key": r["session_key"]})
         return conn.getresponse().status == 200
@@ -272,17 +278,22 @@ def _has_conversation(r, conversation):
 
 
 def _for_conversation(routes, conversation):
-    """The route whose session has the conversation: each is asked, newest first."""
+    """The route whose session has the conversation. The sessions are asked at once (2 s at
+    most), and an id none has is not asked about again for MISS_SECONDS."""
     job = CONVERSATIONS.get(conversation)
     if job in routes:
         return job
-    for job in sorted(routes, key=lambda j: (routes[j][1], j), reverse=True):
-        if _has_conversation(routes[job][0], conversation):
-            if len(CONVERSATIONS) >= 10000:
-                CONVERSATIONS.clear()
-            CONVERSATIONS[conversation] = job
-            return job
-    return None
+    if time.time() - MISSES.get(conversation, 0) < MISS_SECONDS:
+        return None
+    order = sorted(routes, key=lambda j: (routes[j][1], j), reverse=True)
+    with ThreadPoolExecutor(len(order)) as pool:
+        found = list(pool.map(lambda j: _has_conversation(routes[j][0], conversation), order))
+    job = next((j for j, has in zip(order, found) if has), None)
+    cache = CONVERSATIONS if job else MISSES
+    if len(cache) >= 10000:
+        cache.clear()
+    cache[conversation] = job or time.time()
+    return job
 
 
 def _by_ids(routes, path):
@@ -490,12 +501,36 @@ def site_request(job, user, archive=False, exclude=()):
 
 
 def _address(host):
-    """An address to listen on; a name (this service's own, on a local install) is looked up."""
+    """An address to listen on; a name is looked up, and must have one address only."""
     try:
         socket.inet_aton(host)
         return host
     except OSError:
-        return socket.gethostbyname(host)
+        pass
+    found = sorted({a[4][0] for a in socket.getaddrinfo(host, None, socket.AF_INET)})
+    if len(found) != 1:
+        raise SystemExit(f"roihu_router: {host} has {len(found)} addresses ({', '.join(found)}); name one")
+    return found[0]
+
+
+def _address_toward(peers, seconds=120):
+    """This machine's own address on the network it shares with the first of `peers` that is up:
+    the source address the kernel picks to reach it (a UDP connect sends nothing). On a local
+    install the peers are services on the app's network only, so the answer is the router's
+    address there, however many session networks the launcher has connected it to (they stay
+    connected across restarts)."""
+    deadline = time.time() + seconds
+    while True:
+        for peer in peers:
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.connect((_address(peer), 9))
+                    return s.getsockname()[0]
+            except OSError:  # not started yet
+                pass
+        if time.time() > deadline:
+            raise SystemExit(f"roihu_router: none of {', '.join(peers)} appeared in {seconds} s")
+        time.sleep(1)
 
 
 def _bind(r):
@@ -818,10 +853,11 @@ def remove(job, user=None):
     return False
 
 
-def _backends(cookies):
-    """The Reports page's backend entries for these route cookies, and always the single entry
-    from before, which names no route."""
-    return [BACKEND] + [f"{BACKEND}-{m.group(1)}" for m in map(ROUTE_COOKIE.match, cookies) if m]
+def _backends(dead, header):
+    """The Reports page's backend entries to drop: those of these ended route cookies, and the
+    single entry from before (at the host's root) unless its cookie still opens a route."""
+    legacy_live = COOKIE in _cookies(header) and COOKIE not in dead
+    return [BACKEND] * (not legacy_live) + [f"{BACKEND}-{m.group(1)}" for m in map(ROUTE_COOKIE.match, dead) if m]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -862,15 +898,16 @@ class Handler(BaseHTTPRequestHandler):
                 return
             job = found[0]["j"]
             # The browser's cookies of ended routes go, with their backends in the page.
-            _, dead = held(self.headers.get("Cookie", ""))
-            dead = [name for name in dead if name != f"{COOKIE}_{job}"]
-            self._page(_html(OPEN_PAGE, id=f"{BACKEND}-{job}", prefix=f"/r/{job}", drop=_backends(dead)),
-                       [f"{COOKIE}_{job}={token}"] + [f"{name}=; Max-Age=0" for name in dead])
+            cookie = self.headers.get("Cookie", "")
+            dead = [name for name in held(cookie)[1] if name != f"{ROUTE_COOKIE_NAME}{job}"]
+            page = _html(OPEN_PAGE, id=f"{BACKEND}-{job}", prefix=f"/r/{job}", drop=_backends(dead, cookie))
+            self._page(page, [f"{ROUTE_COOKIE_NAME}{job}={token}"] + [f"{name}=; Max-Age=0" for name in dead])
         elif url.path == "/roihu/close":
             # Only routes that have ended are closed: the app calls this after a stop, and
             # reports open in other tabs keep their sessions.
-            _, dead = held(self.headers.get("Cookie", ""))
-            self._page(_html(CLOSE_PAGE, drop=_backends(dead)), [f"{name}=; Max-Age=0" for name in dead])
+            cookie = self.headers.get("Cookie", "")
+            dead = held(cookie)[1]
+            self._page(_html(CLOSE_PAGE, drop=_backends(dead, cookie)), [f"{name}=; Max-Age=0" for name in dead])
         else:
             self.send_response(404)
             self.end_headers()
@@ -1055,6 +1092,12 @@ def _serve(address, handler):
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "serve":
+        # A local install: every listener on the router's address on the app's network.
+        peers = os.environ.get("ROIHU_ROUTER_APP_PEER", "").split()
+        if peers:
+            here = _address_toward(peers)
+            LISTEN, ADMIN_LISTEN, LINK_HOST = (here, LISTEN[1]), (here, ADMIN_LISTEN[1]), here
+            print(f"roihu_router: listening on {here}, the app's network", file=sys.stderr, flush=True)
         for job, r in _load(ROUTES, {}).items():
             if r.get("link") and _live(r):
                 _start_link(job, r)

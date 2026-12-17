@@ -139,21 +139,21 @@ check "A2: nothing planted in A1 is here" '[ -z "$(planted $hA2)" ]'
 check "B1: nothing planted in A1 is here" '[ -z "$(planted $hB1)" ]'
 
 # The whole path, as a browser takes it: the open link through reports-gate, then the session.
-cookie() { curl -sS -D - -o /dev/null "$1" | tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: roihu_route_[a-f0-9]*=\([^;]*\).*/\1/p'; }
+cookie() { curl -sS -D - -o /dev/null "$1" | tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: __Host-roihu_route_[a-f0-9]*=\([^;]*\).*/\1/p'; }
 url=$(admin "/routes/$rA1/link" -X POST -d "{\"user\":\"$A\"}" | jq -r .url)
 tA1=$(cookie "$url")
 check "gate: A1's open link gives a cookie for A1's route" '[ -n "$tA1" ]'
 check "gate: A1's page answers through the gate" \
-  '[ "$(code curl -sS -H "Cookie: roihu_route_$rA1=$tA1" http://localhost:3001/)" = 200 ]'
+  '[ "$(code curl -sS -H "Cookie: __Host-roihu_route_$rA1=$tA1" http://localhost:3001/)" = 200 ]'
 check "gate: A1's agent answers through the gate" \
-  'curl -fsS -H "Cookie: roihu_route_$rA1=$tA1" http://localhost:3001/api/conversations/count | grep -qx "[0-9][0-9]*"'
+  'curl -fsS -H "Cookie: __Host-roihu_route_$rA1=$tA1" http://localhost:3001/api/conversations/count | grep -qx "[0-9][0-9]*"'
 check "gate: the open link works once" '[ "$(code curl -sS "$url")" = 403 ]'
 # The idle stop asks each agent how many conversations run; the agent server knows the filter
 # (an unknown status is refused, so the filter is not ignored).
 check "gate: A1's agent counts its running conversations" \
-  'curl -fsS -H "Cookie: roihu_route_$rA1=$tA1" "http://localhost:3001/api/conversations/count?status=running" | grep -qx "[0-9][0-9]*"'
+  'curl -fsS -H "Cookie: __Host-roihu_route_$rA1=$tA1" "http://localhost:3001/api/conversations/count?status=running" | grep -qx "[0-9][0-9]*"'
 check "gate: A1's agent refuses a status it does not know" \
-  '[ "$(code curl -sS -H "Cookie: roihu_route_$rA1=$tA1" "http://localhost:3001/api/conversations/count?status=nonsense")" = 422 ]'
+  '[ "$(code curl -sS -H "Cookie: __Host-roihu_route_$rA1=$tA1" "http://localhost:3001/api/conversations/count?status=nonsense")" = 422 ]'
 check "gate: the app's pre-flight checks are answered for the app only" \
   'curl -sS -o /dev/null -D - -X OPTIONS -H "Origin: http://localhost:3080" -H "Access-Control-Request-Method: POST" \
      http://localhost:3001/api/omicsbase/session | tr -d "\r" | grep -qx "Access-Control-Allow-Origin: http://localhost:3080"'
@@ -180,9 +180,10 @@ tab() { in_jar "/r/$1/api/omicsbase/report/default/file/note-$2.txt" -f; }  # ro
 check "tabs: A1 opens" '[ "$(open_tab $rA1)" = 200 ]'
 check "tabs: A1's tab reaches A1" '[ "$(tab $rA1 $A1)" = "$(note $A1)" ]'
 check "tabs: A2 opens in a second tab" '[ "$(open_tab $rA2)" = 200 ]'
+sleep 1  # cookies carry the second they were made: A3's is the newest
 check "tabs: A3 opens in a third tab" '[ "$(open_tab $rA3)" = 200 ]'
 check "tabs: the browser holds a cookie per route" \
-  '[ "$(grep -cE "roihu_route_($rA1|$rA2|$rA3)\s" "$jar")" = 3 ]'
+  '[ "$(grep -cE "__Host-roihu_route_($rA1|$rA2|$rA3)\s" "$jar")" = 3 ]'
 for t in "A1 $rA1 $A1" "A2 $rA2 $A2" "A3 $rA3 $A3"; do
   read -r name route report <<< "$t"
   check "tabs: $name's tab still reaches $name, with the others open" '[ "$(tab $route $report)" = "$(note $report)" ]'
@@ -199,13 +200,33 @@ check "tabs: what a report page loads reaches that page's report" \
   '[ "$(in_jar "/api/omicsbase/report/default/file/note-$A1.txt" -f -H "Referer: http://localhost:3001/api/omicsbase/report/$A1/")" = "$(note $A1)" ]'
 check "tabs: each tab's page loads, reloaded too" \
   '[ "$(code in_jar /r/$rA1/)" = 200 ] && [ "$(code in_jar /)" = 200 ]'
-tokA1=$(awk -v n="roihu_route_$rA1" '$6 == n { print $7 }' "$jar")
+tokA1=$(awk -v n="__Host-roihu_route_$rA1" '$6 == n { print $7 }' "$jar")
 check "tabs: another user's route is refused" '[ "$(code in_jar "/r/$rB1/api/conversations/count")" = 401 ]'
 check "tabs: a made-up route is refused" '[ "$(code in_jar /r/0123456789abcdef/api/conversations/count)" = 401 ]'
 check "tabs: no cookie, a forged one, or A1's under B1's name opens nothing" \
   '[ "$(code curl -sS "http://localhost:3001/r/$rA1/api/conversations/count")" = 401 ] &&
-   [ "$(code curl -sS -H "Cookie: roihu_route_$rB1=forged" "http://localhost:3001/r/$rB1/api/conversations/count")" = 401 ] &&
-   [ -n "$tokA1" ] && [ "$(code curl -sS -H "Cookie: roihu_route_$rB1=$tokA1" "http://localhost:3001/r/$rB1/api/conversations/count")" = 401 ]'
+   [ "$(code curl -sS -H "Cookie: __Host-roihu_route_$rB1=forged" "http://localhost:3001/r/$rB1/api/conversations/count")" = 401 ] &&
+   [ -n "$tokA1" ] && [ "$(code curl -sS -H "Cookie: __Host-roihu_route_$rB1=$tokA1" "http://localhost:3001/r/$rB1/api/conversations/count")" = 401 ]'
+
+check "tabs: a request that names no route goes to the newest, A3" \
+  '[ "$(in_jar /api/omicsbase/report/default/file/note-$A3.txt -f)" = "$(note $A3)" ]'
+check "tabs: the route in the path wins over the page it comes from" \
+  '[ "$(in_jar "/r/$rA1/api/omicsbase/report/default/file/note-$A1.txt" -f -H "Referer: http://localhost:3001/r/$rA2/")" = "$(note $A1)" ]'
+
+# The router restarted with sessions open (as after a reboot): it is still connected to each
+# session's network, and must come back on the app's network only.
+compose restart reports-link >/dev/null 2>&1
+back=false
+for _ in $(seq 90); do
+  [ "$(tab $rA1 $A1 2>/dev/null)" = "$(note $A1)" ] && back=true && break
+  sleep 1
+done
+check "router restart: the gate reaches it again, and each tab its own report" \
+  '[ "$back" = true ] && [ "$(tab $rA3 $A3)" = "$(note $A3)" ] && [ "$(tab $rA2 $A2)" = "$(note $A2)" ]'
+check "router restart: it listens at its address on the app's network" \
+  'compose logs --no-color reports-link 2>&1 | grep "listening on" | tail -1 | grep -qF "listening on $(net_ip sessions-reports-link-1 sessions_default),"'
+check "router restart: A1's session still cannot reach the router's ports on its own network" \
+  "docker exec $hA1 bash -c 'for t in $(router_here "$hA1"); do ! curl -s -m 2 -o /dev/null http://\$t/ || exit 1; done'"
 
 # Nothing on this machine answers without a route: no shared Reports container, so a launch
 # ticket gets nothing.
@@ -252,7 +273,7 @@ check "tabs: with A2 stopped, A1's and A3's tabs still reach their own" \
 check "tabs: A2's tab reaches nothing" '[ "$(code in_jar "/r/$rA2/api/conversations/count")" = 401 ]'
 check "tabs: the close page drops A2's cookie and keeps A1's and A3's" \
   '[ "$(code curl -sS -b "$jar" -c "$jar" http://localhost:3001/roihu/close)" = 200 ] &&
-   ! grep -q "roihu_route_$rA2" "$jar" && [ "$(grep -cE "roihu_route_($rA1|$rA3)\s" "$jar")" = 2 ] &&
+   ! grep -q "__Host-roihu_route_$rA2" "$jar" && [ "$(grep -cE "__Host-roihu_route_($rA1|$rA3)\s" "$jar")" = 2 ] &&
    [ "$(tab $rA1 $A1)" = "$(note $A1)" ]'
 read -r rA2 hA2 sA2b < <(start $A $A2) || die "A2 did not start again"
 check "A2 again: its home kept its files" '[ "$(docker exec "$hA2" cat /home/openhands/kept)" = kept ]'
@@ -277,9 +298,9 @@ done
 check "own computer: the linked machine answers" '[ "$up" = true ]'
 tC=$(cookie "$(admin "/routes/$rC/link" -X POST -d "{\"user\":\"$C\"}" | jq -r .url)")
 check "own computer: its agent answers through the gate" \
-  'curl -fsS -H "Cookie: roihu_route_$rC=$tC" http://localhost:3001/api/conversations/count | grep -qx "[0-9][0-9]*"'
+  'curl -fsS -H "Cookie: __Host-roihu_route_$rC=$tC" http://localhost:3001/api/conversations/count | grep -qx "[0-9][0-9]*"'
 check "own computer: its agent answers at its route's address, as the Reports page calls it" \
-  'curl -fsS -H "Cookie: roihu_route_$rC=$tC" "http://localhost:3001/r/$rC/api/conversations/count" | grep -qx "[0-9][0-9]*"'
+  'curl -fsS -H "Cookie: __Host-roihu_route_$rC=$tC" "http://localhost:3001/r/$rC/api/conversations/count" | grep -qx "[0-9][0-9]*"'
 
 # The linked machine's tunnel listens on the app's network only, not where sessions meet the
 # router.

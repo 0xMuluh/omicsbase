@@ -26,7 +26,7 @@ The first update after December 2026 also gives the database a password, which t
 
 The first update after December 2026 also gives the notes engine's files to your user, because the engine no longer runs as root.
 
-From December 2026, Reports runs one container per open report instead of one for everyone. The update removes the old container. Reports settings, such as the model's key, are now kept per report, so they are entered again in each report. The old shared settings in `data/reports/` are not used any more; delete that folder once you no longer need what is in it (`sudo rm -r data/reports` on Linux, since Reports wrote some of its files).
+From December 2026, Reports runs one container per open report instead of one for everyone. The update removes the old container. Reports settings, such as the model's key, are now kept per report, so they are entered again in each report. The old shared settings in `data/reports/` are not used any more; delete that folder once you no longer need what is in it (`sudo rm -r data/reports` on Linux, since Reports wrote some of its files). A new service, `reports-launcher`, starts those containers: it runs as root with access to Docker (the Docker socket), on every install, because starting a container needs it. It takes only a user and a report id from OmicsBase and builds every container from one fixed template, and no Reports session can reach it.
 
 ## Pin a version {#pin}
 

@@ -11,20 +11,10 @@
 		@link_router path /roihu/open /roihu/close
 		reverse_proxy @link_router reports-link:18095
 
-		# The app calls Reports cross-site with its launch ticket; the browser's pre-flight check
-		# carries no cookie, so it is answered here.
-		@preflight method OPTIONS
-		header @preflight Access-Control-Allow-Origin "{$OMICSBASE_APP_URL}"
-		header @preflight Access-Control-Allow-Credentials true
-		header @preflight Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE"
-		header @preflight Access-Control-Allow-Headers "Authorization, Content-Type"
-		header @preflight Vary Origin
-		respond @preflight 204
-
 		# Only reports-link may name a port or a session key.
 		request_header -X-Roihu-Port
 		request_header -X-Session-API-Key
-		@routed header_regexp Cookie (^|;\s*)roihu_route(_[a-f0-9]{16})?=
+		@routed header_regexp Cookie (^|;\s*)(__Host-roihu_route_[a-f0-9]{16}|roihu_route)=
 		forward_auth @routed reports-link:18095 {
 			uri /check
 			copy_headers X-Roihu-Port X-Session-API-Key
@@ -34,6 +24,16 @@
 		uri path_regexp ^/r/[a-f0-9]{16}(/|$) /
 		@machine header X-Roihu-Port *
 		reverse_proxy @machine reports-link:{http.request.header.X-Roihu-Port}
+
+		# As in deployment/Caddyfile.production: the app calls Reports cross-site with its launch
+		# ticket, and the browser's pre-flight check carries no cookie, so it is answered here.
+		@preflight method OPTIONS
+		header @preflight Access-Control-Allow-Origin "{$OMICSBASE_APP_URL}"
+		header @preflight Access-Control-Allow-Credentials true
+		header @preflight Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE"
+		header @preflight Access-Control-Allow-Headers "Authorization, Content-Type"
+		header @preflight Vary Origin
+		respond @preflight 204
 
 		respond "Open Reports from your report in OmicsBase." 401
 	}

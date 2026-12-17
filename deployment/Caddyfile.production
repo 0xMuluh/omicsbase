@@ -18,6 +18,8 @@
     # decides on every request who may see a file. The pages run their authors' scripts on
     # this host, so every response is sandboxed: the scripts get an origin of their own and
     # cannot act as the signed-in visitor. /r/ must never be served without that header.
+    # (This /r/ is published reports on the app host; on the Reports host below, /r/<route> is a
+    # Reports session route.)
     # Sandboxed pages fetch their own modules and fonts from origin null, hence the
     # Access-Control-Allow-Origin; browsers send no cookies on such requests.
     handle /r/* {
@@ -112,10 +114,13 @@
         # signed cookie of that route; /check turns the cookie a request is for into that job's
         # tunnel port and session key. Port and key headers from the browser are dropped first.
         # The Reports page calls its own route at /r/<route>/..., taken off after /check, so
-        # reports open in several tabs keep their jobs. Ship with the router of the same commit.
+        # reports open in several tabs keep their jobs. This /r/ is a Reports route on the Reports
+        # host, unrelated to /r/ on the app host above (published reports). Update this block before
+        # the router of the same commit: a newer router behind an older block locks every Roihu
+        # user out (its cookies do not match @roihu_job); this block with the older router works.
         @roihu_router path /roihu/open /roihu/close
         reverse_proxy @roihu_router 127.0.0.1:18095
-        @roihu_job header_regexp Cookie (^|;\s*)roihu_route(_[a-f0-9]{16})?=
+        @roihu_job header_regexp Cookie (^|;\s*)(__Host-roihu_route_[a-f0-9]{16}|roihu_route)=
         route @roihu_job {
             request_header -X-Roihu-Port
             request_header -X-Session-API-Key

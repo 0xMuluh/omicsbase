@@ -167,9 +167,9 @@ services:
     entrypoint: ["python3", "/opt/omicsbase/roihu_router.py", "serve"]
     environment:
       - ROIHU_ROUTER_STATE=/state
-      - ROIHU_ROUTER_HOST=reports-link
-      - ROIHU_ROUTER_ADMIN_HOST=reports-link
-      - ROIHU_ROUTER_LINK_HOST=reports-link
+      # Listen on the app's network only, at the router's address toward these services, which are
+      # on no session network (the launcher connects the router to each session's network).
+      - ROIHU_ROUTER_APP_PEER=reports-launcher api
       - ROIHU_ROUTER_ADMIN_SECRET=${OMICSBASE_LINK_SECRET:?run install.sh or set OMICSBASE_LINK_SECRET in .env}
       - ROIHU_PUBLIC_URL=${OMICSBASE_REPORTS_URL:-http://localhost:3001}
       - ROIHU_APP_URL=${OMICSBASE_URL:-http://localhost:3080}
