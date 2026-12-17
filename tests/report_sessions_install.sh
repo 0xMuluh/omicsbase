@@ -119,6 +119,10 @@ from_shell() {  # name, container, own report, other containers
   failed=$((failed + $(grep -c '^FAIL' <<< "$out")))
   grep -qx done <<< "$out" || { echo "FAIL  $1: the checks did not finish"; failed=$((failed + 1)); }
 }
+# Without the router's address on a session's network, the refusals below would test nothing.
+for h in "$hA1" "$hA2" "$hB1"; do
+  check "$h: the router has an address on this session's network" "[ -n \"\$(net_ip sessions-reports-link-1 $h)\" ]"
+done
 from_shell A1 "$hA1" $A1 "$hA2 $hA3 $hB1"
 from_shell A2 "$hA2" $A2 "$hA1 $hB1"
 from_shell B1 "$hB1" $B1 "$hA1 $hA2"
@@ -225,8 +229,10 @@ check "router restart: the gate reaches it again, and each tab its own report" \
   '[ "$back" = true ] && [ "$(tab $rA3 $A3)" = "$(note $A3)" ] && [ "$(tab $rA2 $A2)" = "$(note $A2)" ]'
 check "router restart: it listens at its address on the app's network" \
   'compose logs --no-color reports-link 2>&1 | grep "listening on" | tail -1 | grep -qF "listening on $(net_ip sessions-reports-link-1 sessions_default),"'
+# The router's address on A1's network must be known, or the refusals below test nothing.
 check "router restart: A1's session still cannot reach the router's ports on its own network" \
-  "docker exec $hA1 bash -c 'for t in $(router_here "$hA1"); do ! curl -s -m 2 -o /dev/null http://\$t/ || exit 1; done'"
+  '[ -n "$(net_ip sessions-reports-link-1 "$hA1")" ] &&
+   docker exec "$hA1" bash -c "for t in $(router_here "$hA1"); do ! curl -s -m 2 -o /dev/null http://\$t/ || exit 1; done"'
 
 # Nothing on this machine answers without a route: no shared Reports container, so a launch
 # ticket gets nothing.

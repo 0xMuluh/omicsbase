@@ -513,23 +513,25 @@ def _address(host):
     return found[0]
 
 
-def _address_toward(peers, seconds=120):
-    """This machine's own address on the network it shares with the first of `peers` that is up:
-    the source address the kernel picks to reach it (a UDP connect sends nothing). On a local
-    install the peers are services on the app's network only, so the answer is the router's
-    address there, however many session networks the launcher has connected it to (they stay
-    connected across restarts)."""
-    deadline = time.time() + seconds
+def _address_toward(peers):
+    """This machine's own address on the network it shares with the first of `peers` whose name
+    resolves: the source address the kernel picks to reach it (a UDP connect sends nothing, so
+    the peer need not answer). On a local install the peers are services on the app's network
+    only, so the answer is the router's address there, however many session networks the
+    launcher has connected it to (they stay connected across restarts). Waits as long as it
+    takes: on a first start the peers' images may still be downloading."""
+    waiting = False
     while True:
         for peer in peers:
             try:
                 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
                     s.connect((_address(peer), 9))
                     return s.getsockname()[0]
-            except OSError:  # not started yet
+            except OSError:  # its name does not resolve yet
                 pass
-        if time.time() > deadline:
-            raise SystemExit(f"roihu_router: none of {', '.join(peers)} appeared in {seconds} s")
+        if not waiting:
+            print(f"roihu_router: waiting for {' or '.join(peers)}", file=sys.stderr, flush=True)
+            waiting = True
         time.sleep(1)
 
 

@@ -208,13 +208,14 @@ The first update to a router with one cookie per route (December 2026) goes in t
 1. Copy the Reports host block of `deployment/Caddyfile.production` from the same commit into place and reload Caddy.
 2. Copy the current router file to a backup next to it.
 3. Copy the new `deployment/roihu/roihu_router.py` into place.
-4. Restart the service:
+4. Check that `ROIHU_ROUTER_HOST`, `ROIHU_ROUTER_ADMIN_HOST` and `ROIHU_ROUTER_LINK_HOST` are unset or set to IP addresses in the service's unit and any environment file it names (`systemctl cat roihu-router`). The router stops at start-up if one of them is a name with more than one address.
+5. Restart the service:
 
    ```bash
    sudo systemctl restart roihu-router
    ```
 
-5. On the first such update, open a report that already has a running job (started before the update, so on an older Reports image) and check that its Reports page loads and answers. Its open page now gives that older page its session at `/r/<route>`, which no older image has been tried with.
+6. On the first such update, open a report that already has a running job (started before the update, so on an older Reports image) and check that its Reports page loads and answers. Its open page now gives that older page its session at `/r/<route>`, which no older image has been tried with.
 
 ### Roll out a new Reports image {#roihu-image}
 
