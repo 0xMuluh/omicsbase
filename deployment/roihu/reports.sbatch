@@ -62,6 +62,21 @@ if [ -n "$report" ]; then
   export APPTAINERENV_OMICSBASE_REPORT=$report
 fi
 
+# A newer OpenHands migrates the home's automations database one way, and an older image cannot
+# open it after that. So the first time a home starts on an image, its database is copied aside
+# (automation/before-<image>/), which a rollback puts back. The job has not started yet, so the
+# files are at rest.
+auto=$home/.openhands/automation
+marker=$(basename "$image" .sif)
+if [ -f "$auto/automations.db" ] && [ "$(cat "$auto/.image" 2>/dev/null)" != "$marker" ]; then
+  if [ ! -d "$auto/before-$marker" ]; then
+    mkdir -p "$auto/before-$marker.new"
+    cp -a "$auto"/automations.db* "$auto/before-$marker.new/"
+    mv "$auto/before-$marker.new" "$auto/before-$marker"
+  fi
+fi
+if [ -d "$auto" ]; then echo "$marker" > "$auto/.image"; fi
+
 freeport() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
 export APPTAINERENV_PORT=$(freeport)
 export APPTAINERENV_AGENT_SERVER_PORT=$(freeport)
