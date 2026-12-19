@@ -376,3 +376,42 @@ def test_a_setting_that_does_not_parse_stops_the_service_with_its_name(world, mo
     assert launcher.GID == 0 and launcher.MEMORY == 4 << 30
     with pytest.raises(SystemExit, match="OMICSBASE_REPORTS_SESSION_MEMORY"):
         launcher.main()
+
+
+def test_a_router_that_is_not_listening_yet_is_waited_for_and_then_asked_once(monkeypatch):
+    spec = importlib.util.spec_from_file_location("reports_launcher_wait", LAUNCHER)
+    launcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launcher)
+    sent = []
+
+    class Connection:
+        refusals = 2
+
+        def __init__(self, *a, **k):
+            pass
+
+        def request(self, method, path, body=None, headers=None):
+            if Connection.refusals:
+                Connection.refusals -= 1
+                raise ConnectionRefusedError(111, "Connection refused")
+            sent.append((method, path, body))
+
+        def getresponse(self):
+            class Response:
+                status = 201
+                def read(self):
+                    return b'{"route": "r1"}'
+            return Response()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(launcher.http.client, "HTTPConnection", Connection)
+    monkeypatch.setattr(launcher.time, "sleep", lambda s: None)
+    assert launcher.router("POST", "/containers", {"user": USER}) == (201, {"route": "r1"})
+    assert len(sent) == 1
+
+    Connection.refusals = 10 ** 6
+    monkeypatch.setattr(launcher, "ROUTER_WAIT", 0)
+    with pytest.raises(ConnectionRefusedError):
+        launcher.router("GET", "/containers")

@@ -152,12 +152,24 @@ def docker(method, path, body=None, ok=(200, 201, 204, 304), timeout=60):
     return json.loads(data) if data and "json" in (res.getheader("Content-Type") or "") else None
 
 
+ROUTER_WAIT = 30  # seconds: the router listens only once it has found the app's network
+
+
 def router(method, path, body=None):
-    conn = http.client.HTTPConnection(ROUTER.hostname, ROUTER.port or 80, timeout=30)
     headers = {"Authorization": f"Bearer {ROUTER_SECRET}"}
     if body is not None:
         headers["Content-Type"] = "application/json"
-    conn.request(method, path, body=None if body is None else json.dumps(body), headers=headers)
+    deadline = time.monotonic() + ROUTER_WAIT
+    while True:
+        conn = http.client.HTTPConnection(ROUTER.hostname, ROUTER.port or 80, timeout=30)
+        try:
+            conn.request(method, path, body=None if body is None else json.dumps(body), headers=headers)
+            break
+        except ConnectionRefusedError:  # not listening yet, and nothing was sent
+            conn.close()
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(1)
     res = conn.getresponse()
     data = res.read()
     return res.status, (json.loads(data) if data else None)
