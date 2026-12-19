@@ -64,13 +64,58 @@ def test_a_changed_image_replaces_the_copies_and_keeps_the_users_folders(tmp_pat
     assert (agents / ".omicsbase-image").read_text().split() == ["skills/report-writing"]
 
 
-def test_a_users_folder_of_the_same_name_stays_and_is_not_listed(tmp_path, image):
+def test_a_home_folder_with_the_name_of_an_image_folder_is_replaced(tmp_path, image):
     home = tmp_path / "home"
     (home / ".agents" / "skills" / "report-writing").mkdir(parents=True)
     (home / ".agents" / "skills" / "report-writing" / "SKILL.md").write_text("mine")
-    assert sync(home, image).returncode == 0
-    assert (home / ".agents" / "skills" / "report-writing" / "SKILL.md").read_text() == "mine"
-    assert (home / ".agents" / ".omicsbase-image").read_text().split() == ["plugins/audit"]
+    (home / ".agents" / "skills" / "report-writing" / "extra.md").write_text("mine")
+    result = sync(home, image)
+    assert result.returncode == 0
+    assert (home / ".agents" / "skills" / "report-writing" / "SKILL.md").read_text() == "v1"
+    assert not (home / ".agents" / "skills" / "report-writing" / "extra.md").exists()
+    assert "replaces skills/report-writing of the report home, which is kept as .agents/.replaced/skills/report-writing.replaced-" in result.stderr
+    kept = list((home / ".agents" / ".replaced" / "skills").glob("report-writing.replaced-*"))
+    assert len(kept) == 1 and (kept[0] / "extra.md").read_text() == "mine"
+    assert (kept[0] / "SKILL.md").read_text() == "mine"
+    assert (home / ".agents" / ".omicsbase-image").read_text().split() == ["skills/report-writing", "plugins/audit"]
+
+
+def test_an_edited_copy_whose_list_line_was_removed_is_put_right_at_the_next_start(tmp_path, image):
+    """The agent can write the home: it may change a copy and drop its line from the list."""
+    skills, plugins = site_folders(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    sync_lists(home, image, skills, plugins)
+    agents = home / ".agents"
+    (agents / "skills" / "qc" / "SKILL.md").write_text("changed")
+    (agents / "plugins" / "lab" / "hook.sh").write_text("changed")
+    (agents / ".omicsbase-image").write_text("skills/report-writing\n")
+    assert sync_lists(home, image, skills, plugins).returncode == 0
+    assert (agents / "skills" / "qc" / "SKILL.md").read_text() == "qc"
+    assert not (agents / "plugins" / "lab" / "hook.sh").exists()
+    assert [p.name.split(".replaced-")[0] for p in sorted((agents / ".replaced" / "skills").iterdir())] == ["qc"]
+    assert (agents / ".omicsbase-image").read_text().split() == [
+        "skills/report-writing", "skills/qc", "plugins/audit", "plugins/lab"]
+
+
+def test_a_folder_that_is_or_holds_a_symbolic_link_is_left_out(tmp_path, image):
+    skills, plugins = site_folders(tmp_path)
+    secret = tmp_path / "secret"
+    secret.mkdir()
+    (skills / "linked").symlink_to(skills / "qc")
+    (skills / "holder").mkdir()
+    (skills / "holder" / "SKILL.md").write_text("holder")
+    (skills / "holder" / "data").symlink_to(secret)
+    home = tmp_path / "home"
+    home.mkdir()
+    result = sync_lists(home, image, skills, plugins)
+    assert result.returncode == 0
+    agents = home / ".agents"
+    assert not (agents / "skills" / "linked").exists()
+    assert not (agents / "skills" / "holder").exists()
+    assert (agents / "skills" / "qc" / "SKILL.md").read_text() == "qc"
+    assert f"{skills / 'linked'} is left out: it is or holds a symbolic link" in result.stderr
+    assert f"{skills / 'holder'} is left out: it is or holds a symbolic link" in result.stderr
 
 
 def test_addons_disabled_removes_the_copies_until_they_are_on_again(tmp_path, image):
@@ -212,8 +257,8 @@ def test_a_later_folder_never_replaces_an_earlier_one_of_the_same_name(tmp_path,
     agents = home / ".agents"
     assert (agents / "skills" / "report-writing" / "SKILL.md").read_text() == "v1"
     assert not (agents / "plugins" / "audit" / "marker").exists()
-    assert f"{skills / 'report-writing'} is left out: skills/report-writing is already" in result.stderr
-    assert f"{plugins / 'audit'} is left out: plugins/audit is already" in result.stderr
+    assert f"{skills / 'report-writing'} is left out: an earlier folder gave skills/report-writing" in result.stderr
+    assert f"{plugins / 'audit'} is left out: an earlier folder gave plugins/audit" in result.stderr
     assert "bad name is left out: its name" in result.stderr
 
 
@@ -241,5 +286,5 @@ def test_the_image_home_gets_the_listed_folders_and_its_own_skills_win(tmp_path,
     assert (agents / "skills" / "report-writing" / "SKILL.md").read_text() == "v1"
     assert (agents / "skills" / "qc" / "SKILL.md").read_text() == "qc"
     assert (agents / ".omicsbase-image").read_text().split() == ["skills/qc", "plugins/audit", "plugins/lab"]
-    assert "skills/report-writing is already" in result.stderr
+    assert "an earlier folder gave skills/report-writing" in result.stderr
     assert str(image_home / ".agents" / "skills" / "report-writing") + " is left out" not in result.stderr
