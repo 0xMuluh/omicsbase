@@ -39,7 +39,7 @@ concurrency:
 
 env:
   # The engine release the Reports image is built on, so Reports analyses match the notes engine.
-  ENGINE_IMAGE: ghcr.io/0xmuluh/omicsbase-engine:2026.11.28
+  ENGINE_IMAGE: ghcr.io/0xmuluh/omicsbase-engine:2026.12.19.2@sha256:2803c00040ef7e5b5cd102e489c6785c74ad0e2d7b1846bf55b4c95eeec59657
   BASE_TAG: omicsbase-openhands:ci
   REGISTRY_IMAGE: ghcr.io/0xmuluh/omicsbase-reports
 

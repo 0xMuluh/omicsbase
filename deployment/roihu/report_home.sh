@@ -11,7 +11,7 @@
 # the image's ~/.agents/skills, the skill folders (with a SKILL.md) in OMICSBASE_SKILLS_DIR, and
 # the plugin folders in OMICSBASE_PLUGINS_DIR (default /opt/omicsbase/plugins). Both variables
 # take a colon-separated list of folders, read in order. The agent server loads skills and
-# plugins from ~/.agents in every conversation (openhands-sdk 1.69.0, openhands/sdk/plugin/discovery.py:32-35
+# plugins from ~/.agents in every conversation (openhands-sdk 1.73.1, openhands/sdk/plugin/discovery.py:32-35
 # and openhands/sdk/skills/skill.py:955-956). The first folder of a name wins: a later folder
 # of a name copied earlier in this start is left out with a message. The agent can write the
 # home, so the list is not trusted to say what came from the image: a folder of the home with
