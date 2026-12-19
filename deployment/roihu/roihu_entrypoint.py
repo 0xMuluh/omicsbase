@@ -9,11 +9,13 @@ The OmicsBase gateway (editor, report viewer, OmicsBase's launch API) starts as 
 VM (patch_entrypoint.py, next to this file in the build), on the job's own random port
 $OMICSBASE_GATEWAY_PORT. Conversation listing stays upstream's: the job has one user.
 
-    python3 roihu_entrypoint.py <upstream entrypoint.sh> <output>
+    python3 roihu_entrypoint.py <upstream entrypoint.sh> <output> [session]
+
+With `session`, the entrypoint of a container session on a server install (see session()).
 """
 import sys
 
-from patch_entrypoint import add_gateway, use_agent_venv
+from patch_entrypoint import _insert_after, add_gateway, use_agent_venv
 
 GATEWAY_ROUTES = ("/api/omicsbase", "/api/vscode")
 
@@ -44,9 +46,21 @@ def adapt(script: str) -> str:
     return script
 
 
+def session(script: str) -> str:
+    """A container session of a server install (reports_launcher.py): as on Roihu, but the page
+    server listens on every address of the container, whose network only the router shares,
+    and files stay writable for the app and the engine in the same group, as in the local
+    install. The agent server, automation and gateway stay on 127.0.0.1."""
+    script = adapt(script).replace('STATIC_SERVER_BIND_HOST="127.0.0.1"\n', 'STATIC_SERVER_BIND_HOST="0.0.0.0"\n')
+    return _insert_after(script, "log() { printf '[agent-canvas] %s\\n' \"$*\"; }\n",
+                         "# OmicsBase: report files stay writable for the app and the engine, in the same group.\numask 002\n")
+
+
 if __name__ == "__main__":
     src, dst = sys.argv[1], sys.argv[2]
+    variant = sys.argv[3] if len(sys.argv) > 3 else "roihu"
     with open(src) as f:
-        adapted = add_gateway(use_agent_venv(adapt(f.read())), "${OMICSBASE_GATEWAY_PORT}", GATEWAY_ROUTES)
+        upstream = f.read()
+    adapted = session(upstream) if variant == "session" else adapt(upstream)
     with open(dst, "w") as f:
-        f.write(adapted)
+        f.write(add_gateway(use_agent_venv(adapted), "${OMICSBASE_GATEWAY_PORT}", GATEWAY_ROUTES))

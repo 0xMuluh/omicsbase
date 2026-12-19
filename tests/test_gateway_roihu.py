@@ -12,8 +12,7 @@ REPORT = "0123456789abcdef01234567"
 OTHER = "fedcba9876543210fedcba98"
 
 
-@pytest.fixture
-def client(tmp_path, monkeypatch):
+def _gateway(tmp_path, monkeypatch):
     monkeypatch.setenv("OMICSBASE_GATEWAY_MODE", "roihu")
     monkeypatch.setenv("PROJECTS_ROOT", str(tmp_path))
     monkeypatch.setenv("LOCAL_BACKEND_API_KEY", "job-key")
@@ -23,6 +22,12 @@ def client(tmp_path, monkeypatch):
         del sys.modules[name]
     app = importlib.import_module("gateway.app").app
     return TestClient(app)
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.delenv("DOMAIN_CLIENT", raising=False)  # a Roihu job
+    return _gateway(tmp_path, monkeypatch)
 
 
 KEY = {"X-Session-API-Key": "job-key"}
@@ -147,3 +152,15 @@ def test_publish_archive_leaves_out_the_files_the_author_unticked(client, tmp_pa
     assert res.status_code == 200
     names = sorted(zipfile.ZipFile(io.BytesIO(res.content)).namelist())
     assert names == ["index.html", "search.json", "site_libs/quarto/quarto.js"]
+
+
+def test_a_session_container_answers_only_the_app_cross_origin(tmp_path, monkeypatch):
+    """A server install's launcher gives its sessions the app's address (reports_launcher.py);
+    a Roihu job, without it, keeps answering any origin behind its session key."""
+    monkeypatch.setenv("DOMAIN_CLIENT", "https://omics.example.org")
+    client = _gateway(tmp_path, monkeypatch)
+    preflight = {"Access-Control-Request-Method": "POST"}
+    ok = client.options("/api/omicsbase/session", headers={"Origin": "https://omics.example.org", **preflight})
+    assert ok.headers.get("access-control-allow-origin") == "https://omics.example.org"
+    other = client.options("/api/omicsbase/session", headers={"Origin": "https://evil.utu.fi", **preflight})
+    assert "access-control-allow-origin" not in other.headers

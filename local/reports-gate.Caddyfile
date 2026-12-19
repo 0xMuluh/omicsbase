@@ -1,35 +1,40 @@
-# Reports' login check. A user who attached a machine of their own carries a route cookie:
-# reports-link answers with that machine's tunnel port and session key, and the request goes
-# there. Every other request (except a CORS pre-flight) must carry a valid OmicsBase launch
-# ticket or the gateway's signed cookie (the gateway's /api/omicsbase/auth) and goes on to
-# the Reports container on this machine.
+# Reports' login check. The app opens a report's Reports with a one-time link (/roihu/open),
+# which sets a cookie for that report's route; reports-link answers each request carrying one
+# with the port and session key of the route it is for (a report's session container on this
+# machine, or the user's own machine), and the request goes there. Reports open in several
+# tabs each keep their own route: the Reports page calls its session at /r/<route>/..., which
+# is taken off here once reports-link has checked it. Everything else is refused: there is no
+# Reports on this machine that a request without a route reaches.
 :3001 {
 	# One route block keeps these rules in the order written (Caddy sorts bare directives).
 	route {
 		@link_router path /roihu/open /roihu/close
 		reverse_proxy @link_router reports-link:18095
 
-		# Only reports-link may name a port. The session key is replaced by reports-link's for
-		# a request going to a machine and left alone for the Reports page on this machine,
-		# which sends its own.
+		# Only reports-link may name a port or a session key.
 		request_header -X-Roihu-Port
-		@routed header_regexp Cookie (^|;\s*)roihu_route=
+		request_header -X-Session-API-Key
+		@routed header_regexp Cookie (^|;\s*)(__Host-roihu_route_[a-f0-9]{16}|roihu_route)=
 		forward_auth @routed reports-link:18095 {
 			uri /check
 			copy_headers X-Roihu-Port X-Session-API-Key
 			header_up -Upgrade
 			header_up -Connection
 		}
+		uri path_regexp ^/r/[a-f0-9]{16}(/|$) /
 		@machine header X-Roihu-Port *
 		reverse_proxy @machine reports-link:{http.request.header.X-Roihu-Port}
 
-		@needs_login not method OPTIONS
-		forward_auth @needs_login reports:8000 {
-			uri /api/omicsbase/auth
-			# Send the check as a plain request even when the original is a WebSocket.
-			header_up -Upgrade
-			header_up -Connection
-		}
-		reverse_proxy reports:8000
+		# As in deployment/Caddyfile.production: the app calls Reports cross-site with its launch
+		# ticket, and the browser's pre-flight check carries no cookie, so it is answered here.
+		@preflight method OPTIONS
+		header @preflight Access-Control-Allow-Origin "{$OMICSBASE_APP_URL}"
+		header @preflight Access-Control-Allow-Credentials true
+		header @preflight Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE"
+		header @preflight Access-Control-Allow-Headers "Authorization, Content-Type"
+		header @preflight Vary Origin
+		respond @preflight 204
+
+		respond "Open Reports from your report in OmicsBase." 401
 	}
 }

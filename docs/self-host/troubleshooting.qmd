@@ -325,7 +325,7 @@ docker compose logs reports    # Reports
 docker compose logs examples   # loading the example notes
 ```
 
-The services are `api` (the app), `engine` (R for notes), `reports` and `reports-gate` (Reports and its login check), `reports-link` (**Use my own computer**), `mongodb` (database), `meilisearch` (search) and `examples` (loads the example notes, then stops).
+The services are `api` (the app), `engine` (R for notes), `reports-launcher` (starts a container for each open report, named `omicsbase-session-…`), `reports-gate` (Reports' login check), `reports-link` (routes each browser to its report's container, or to its own computer with **Use my own computer**), `mongodb` (database), `meilisearch` (search) and `examples` (loads the example notes, then stops).
 
 ### The page does not open {#page-does-not-open}
 

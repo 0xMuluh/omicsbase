@@ -262,3 +262,235 @@ def test_report_routes_lists_running_report_jobs_but_not_machines(router, gatewa
 
     assert router.report_routes() == [{"route": running["route"], "user": "u1", "report": "abc"}]
     assert router.site_request(machine["route"], "u3") is None
+
+
+USER, OTHER, REPORT = "a" * 24, "b" * 24, "c" * 24
+HOST = "omicsbase-session-0123456789abcdef"
+
+
+@pytest.fixture
+def no_forward(router, monkeypatch):
+    started = []
+    monkeypatch.setattr(router, "_start_forward", lambda job, r: started.append((job, dict(r["forward"]))))
+    return started
+
+
+def test_a_container_route_forwards_to_the_session_and_does_not_expire(router, no_forward):
+    route = router.create_container_route(USER, REPORT, HOST, "127.0.0.5")
+    assert route["expires"] is None
+    assert no_forward == [(route["route"], {"host": HOST, "bind": "127.0.0.5"})]
+    [live] = router.user_routes(USER)
+    assert live["meta"]["kind"] == "container" and live["meta"]["report"] == REPORT
+    assert router.create_container_route(USER, REPORT, HOST, "127.0.0.5") == "busy"
+    assert router.user_routes(OTHER) == []
+
+
+def test_a_closed_forwarder_frees_its_port_for_the_next_session(router):
+    import socket
+    import time
+
+    with socket.create_server(("127.0.0.1", 0)) as probe:
+        port = probe.getsockname()[1]
+    forwarder = router.Forwarder("127.0.0.1", port, "nowhere")
+    time.sleep(0.2)  # until its thread waits in accept()
+    forwarder.close()
+    socket.create_server(("127.0.0.1", port)).close()
+
+
+@pytest.mark.parametrize("user, report, host, bind", [
+    ("u1", REPORT, HOST, "127.0.0.5"),
+    (USER, "../x", HOST, "127.0.0.5"),
+    (USER, REPORT, "mongodb", "127.0.0.5"),
+    (USER, REPORT, HOST, "reports-link"),
+    (USER, REPORT, HOST, "0.0.0.0"),  # every address of the router, the session networks too
+    (USER, REPORT, HOST, "224.0.0.1"),
+])
+def test_a_container_route_takes_only_what_the_launcher_makes(router, no_forward, user, report, host, bind):
+    assert router.create_container_route(user, report, host, bind) is None
+    assert no_forward == []
+
+
+def test_container_routes_report_idle_time_and_rebind(router, no_forward, monkeypatch):
+    monkeypatch.setattr(router, "_running", lambda r: 0)
+    job = router.create_container_route(USER, REPORT, HOST, "127.0.0.5")["route"]
+    router.create_route(OTHER, 1)  # a Roihu job: not the launcher's
+    [r] = router.container_routes()
+    assert (r["route"], r["user"], r["report"], r["host"], r["running"]) == (job, USER, REPORT, HOST, 0)
+    assert r["forwarding"] is False  # its forwarder is not listening (faked here): the launcher retries
+    assert r["idle"] >= 0
+    assert router.rebind(job, "127.0.0.9")
+    assert router.container_routes()[0]["bind"] == "127.0.0.9"
+    assert not router.rebind("nope", "127.0.0.9")
+    assert not router.rebind(job, "0.0.0.0") and router.container_routes()[0]["bind"] == "127.0.0.9"
+    assert router.remove(job, USER) and router.container_routes() == []
+
+
+def test_linked_machines_listen_where_the_install_says(router, monkeypatch):
+    linked = {"link": {"target": 18000}, "port": 18150}
+    assert router._bind(linked) == "127.0.0.1"  # 0.0.0.0, as on the Roihu relay: checked on loopback
+    monkeypatch.setattr(router, "LINK_HOST", "127.0.0.7")  # a local install: the router's own name
+    assert router._bind(linked) == "127.0.0.7" and router._bind({"port": 18151}) == "127.0.0.1"
+    monkeypatch.setattr(router, "LINK_HOST", "localhost")
+    assert router._bind(linked) == "127.0.0.1"
+
+
+# Reports open in several tabs of one browser: one cookie per route.
+RA, RB, CID = "a" * 24, "b" * 24, "0123456789abcdef0123456789abcdef"
+
+
+@pytest.fixture
+def page_server(router):
+    """The router's check service; get(path, headers) -> (status, Set-Cookie values, body)."""
+    import http.client
+    import threading
+    from http.server import ThreadingHTTPServer
+    server = ThreadingHTTPServer(("127.0.0.1", 0), router.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def get(path, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("GET", path, headers=headers or {})
+        res = conn.getresponse()
+        return res.status, res.msg.get_all("Set-Cookie") or [], res.read().decode()
+
+    yield get
+    server.shutdown()
+
+
+def two_tabs(router, monkeypatch):
+    """u1 opens report RA, then RB (a later cookie); u2 has a route of their own."""
+    t0 = router.time.time()
+    a = router.create_route("u1", 1, {"report": RA})["route"]
+    b = router.create_route("u1", 1, {"report": RB})["route"]
+    other = router.create_route("u2", 1, {"report": RA})["route"]
+    ta = cookie_for(router, a, "u1")
+    monkeypatch.setattr(router.time, "time", lambda: t0 + 10)
+    tb = cookie_for(router, b, "u1")
+    jar = f"__Host-roihu_route_{a}={ta}; theme=dark; __Host-roihu_route_{b}={tb}"
+    return a, b, other, ta, tb, jar
+
+
+def test_each_tab_reaches_its_own_route(router, monkeypatch):
+    a, b, other, ta, tb, jar = two_tabs(router, monkeypatch)
+    asked = []
+    monkeypatch.setattr(router, "_has_conversation", lambda r, c: asked.append(c) or (r["meta"]["report"] == RA and c == CID))
+    port = {j: r["port"] for j, r in router._load(router.ROUTES, {}).items()}
+
+    def to(uri, **headers):
+        r = router.choose(jar, uri, headers.get("authorization", ""), headers.get("referer", ""))
+        return r and [j for j, p in port.items() if p == r["port"]][0]
+
+    # The Reports page names its route; opening B did not take over A's tab.
+    assert to(f"/r/{a}/api/conversations?limit=20") == a and to(f"/r/{b}/sockets/events/x") == b
+    # OmicsBase's calls: the report in the path or in the launch ticket.
+    assert to(f"/api/omicsbase/report/{RA}/status") == a and to(f"/api/omicsbase/report/{RB}/site/index.html") == b
+    ticket = "h." + router.base64.urlsafe_b64encode(router.json.dumps({"project_id": RA}).encode()).decode().rstrip("=") + ".s"
+    assert to("/api/omicsbase/session", authorization=f"Bearer {ticket}") == a
+    # The report viewer and the page itself, by conversation: the sessions are asked once.
+    assert to(f"/api/omicsbase/report/{CID}") == a and to(f"/conversations/{CID}?embedded=true") == a
+    assert asked.count(CID) <= 2
+    # What the report viewer loads, by the page it comes from.
+    assert to("/assets/app.js", referer=f"http://reports/api/omicsbase/report/{CID}/") == a
+    assert to("/api/omicsbase/editor/default", referer=f"http://reports/r/{a}/api/omicsbase/editor/") == a
+    # Nothing named: the newest.
+    assert to("/") == b
+    # Only routes whose cookie the browser holds.
+    assert to(f"/r/{other}/api/conversations") is None
+    assert to("/r/0123456789abcdef/api/conversations") is None
+    assert router.choose(f"__Host-roihu_route_{b}={ta}", f"/r/{a}/x") is None  # A's token under B's name
+    assert router.choose("", "/") is None and router.choose(f"__Host-roihu_route_{a}=forged.x", "/") is None
+
+
+def test_one_route_works_as_before_and_an_ended_one_falls_away(router, monkeypatch):
+    a, b, _, ta, _, jar = two_tabs(router, monkeypatch)
+    route = lambda cookie, uri: router.choose(cookie, uri)
+    # A browser with one route, also with the cookie from before: everything goes there.
+    assert route(f"roihu_route={ta}", "/api/conversations/count")["meta"]["report"] == RA
+    assert route(f"__Host-roihu_route_{a}={ta}", f"/api/omicsbase/report/{RB}/status")["meta"]["report"] == RA
+    # B is stopped: A's tab still reaches A, reloaded too.
+    router.LAST_SEEN.clear()
+    assert router.remove(b, "u1")
+    assert route(jar, f"/r/{b}/api/conversations") is None
+    assert route(jar, f"/r/{a}/api/conversations")["meta"]["report"] == RA
+    assert route(jar, "/")["meta"]["report"] == RA
+    assert set(router.LAST_SEEN) == {a}  # only the route used keeps its session from idling
+
+
+def test_open_sets_a_cookie_per_route_and_close_clears_only_ended_ones(router, page_server, monkeypatch):
+    a, b, _, ta, tb, jar = two_tabs(router, monkeypatch)
+    c = router.create_route("u1", 1, {"report": "c" * 24})["route"]
+    status, cookies, page = page_server(f"/roihu/open?c={router.open_link(c, 'u1').split('c=')[1]}", {"Cookie": jar})
+    assert status == 200 and len(cookies) == 1 and cookies[0].startswith(f"__Host-roihu_route_{c}=")
+    assert "HttpOnly" in cookies[0] and "Secure" in cookies[0]
+    assert f'"omicsbase-roihu-{c}"' in page and f'"/r/{c}"' in page and "sessionStorage" in page
+    assert f"omicsbase-roihu-{a}" not in page  # A's backend stays in the page's list
+    assert router.remove(b, "u1")
+    status, cookies, page = page_server("/roihu/close", {"Cookie": jar})
+    assert status == 200 and [x.split(";")[0] for x in cookies] == [f"__Host-roihu_route_{b}="]
+    assert f'"omicsbase-roihu-{b}"' in page and f"omicsbase-roihu-{a}" not in page
+    status, cookies, _ = page_server(f"/roihu/open?c={router.open_link(c, 'u1').split('c=')[1]}", {"Cookie": jar})
+    assert f"__Host-roihu_route_{b}=; Max-Age=0" in [x.split("; Path")[0] for x in cookies]
+
+
+def test_check_takes_the_path_caddy_passes(router, monkeypatch):
+    import http.client
+    import threading
+    from http.server import ThreadingHTTPServer
+    a, b, _, _, _, jar = two_tabs(router, monkeypatch)
+    routes = router._load(router.ROUTES, {})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), router.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def check(uri):
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("GET", "/check", headers={"Cookie": jar, "X-Forwarded-Uri": uri})
+        res = conn.getresponse()
+        return res.status, res.getheader("X-Roihu-Port"), res.getheader("X-Session-API-Key")
+
+    assert check(f"/r/{a}/api/x") == (200, str(routes[a]["port"]), routes[a]["session_key"])
+    assert check(f"/r/{b}/api/x") == (200, str(routes[b]["port"]), routes[b]["session_key"])
+    assert check("/r/0123456789abcdef/api/x") == (401, None, None)
+    server.shutdown()
+
+
+def test_a_cookie_without_the_host_prefix_opens_no_route(router, monkeypatch):
+    # A page elsewhere on the parent domain can set roihu_route_<route>, but not __Host-.
+    a, _, _, ta, _, _ = two_tabs(router, monkeypatch)
+    assert router.choose(f"roihu_route_{a}={ta}", f"/r/{a}/x") is None
+    assert router.choose(f"roihu_route_{a}=junk; __Host-roihu_route_{a}={ta}", f"/r/{a}/x") is not None
+
+
+def test_the_route_prefix_wins_over_the_page_it_comes_from(router, monkeypatch):
+    a, b, _, _, _, jar = two_tabs(router, monkeypatch)
+    assert router.choose(jar, f"/r/{a}/x", referer=f"http://reports/r/{b}/")["meta"]["report"] == RA
+    assert router.choose(jar, "/x", referer=f"http://reports/r/{a}/")["meta"]["report"] == RA
+
+
+def test_a_conversation_nobody_has_is_not_asked_about_on_every_request(router, monkeypatch):
+    _, _, _, _, _, jar = two_tabs(router, monkeypatch)
+    asked = []
+    monkeypatch.setattr(router, "_has_conversation", lambda r, c: asked.append(c) and False)
+    for _ in range(5):
+        router.choose(jar, f"/api/omicsbase/report/{CID}")
+    assert len(asked) == 2  # each session once
+    now = router.time.time()
+    monkeypatch.setattr(router.time, "time", lambda: now + router.MISS_SECONDS + 1)
+    router.choose(jar, f"/api/omicsbase/report/{CID}")
+    assert len(asked) == 4
+
+
+def test_close_keeps_the_entry_from_before_while_its_cookie_opens_a_route(router, page_server, monkeypatch):
+    a, _, _, ta, _, _ = two_tabs(router, monkeypatch)
+    _, cookies, page = page_server("/roihu/close", {"Cookie": f"roihu_route={ta}"})
+    assert cookies == [] and '"omicsbase-roihu"' not in page
+    router.remove(a, "u1")
+    _, cookies, page = page_server("/roihu/close", {"Cookie": f"roihu_route={ta}"})
+    assert [x.split(";")[0] for x in cookies] == ["roihu_route="] and '"omicsbase-roihu"' in page
+
+
+def test_the_router_listens_where_it_meets_the_app_and_refuses_ambiguous_names(router, monkeypatch):
+    assert router._address_toward(["127.0.0.1"]) == "127.0.0.1"
+    two = [(2, 1, 6, "", ("172.20.0.2", 0)), (2, 1, 6, "", ("172.21.0.2", 0))]
+    monkeypatch.setattr(router.socket, "getaddrinfo", lambda *a, **k: two)
+    with pytest.raises(SystemExit, match="2 addresses"):
+        router._address("reports-link")

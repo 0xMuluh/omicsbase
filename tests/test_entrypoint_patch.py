@@ -65,3 +65,20 @@ def test_the_roihu_entrypoint_leaves_the_step_to_reports_sbatch(modules):
     )
     assert "report_home.sh" not in script
     assert "gateway.app:app" in script
+
+
+def test_the_session_entrypoint_serves_the_page_on_the_session_network_only(modules):
+    patch_entrypoint, roihu_entrypoint = modules
+    script = patch_entrypoint.add_gateway(
+        patch_entrypoint.use_agent_venv(roihu_entrypoint.session(UPSTREAM)),
+        "${OMICSBASE_GATEWAY_PORT}",
+        roihu_entrypoint.GATEWAY_ROUTES,
+    )
+    # The page server, which asks for the session key, on every address of the container;
+    # the agent server and automation on 127.0.0.1 only.
+    assert script.count('STATIC_SERVER_BIND_HOST="0.0.0.0"') == 2
+    assert '--host "$STATIC_SERVER_BIND_HOST" --auth-required' in script
+    assert script.count("--host 127.0.0.1 \\") == 2
+    assert script.index("umask 002") < script.index("openhands-agent-server")
+    assert "report_home.sh" not in script
+    assert subprocess.run(["bash", "-n"], input=script, text=True).returncode == 0

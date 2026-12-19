@@ -94,7 +94,7 @@ if [ ! -f .env ]; then
 elif [ -n "$PIN" ]; then
   sed -i.bak "s/^OMICSBASE_VERSION=.*/OMICSBASE_VERSION=$PIN/" .env && rm -f .env.bak
 fi
-for name in OMICSBASE_AUTH_SECRET OMICSBASE_ENGINE_SECRET OMICSBASE_LINK_SECRET MEILI_MASTER_KEY MONGO_PASSWORD; do
+for name in OMICSBASE_AUTH_SECRET OMICSBASE_ENGINE_SECRET OMICSBASE_LINK_SECRET OMICSBASE_LAUNCHER_SECRET MEILI_MASTER_KEY MONGO_PASSWORD; do
   if grep -q "^$name=\$" .env; then
     sed -i.bak "s/^$name=\$/$name=$(secret)/" .env && rm -f .env.bak
   elif ! grep -q "^$name=" .env; then
@@ -137,10 +137,10 @@ URL=${URL:-$APP}
 
 # 4. Data folders, created as this user. Reports runs as another user in your group, so the
 #    folders it shares are group-writable.
-for d in app uploads images logs projects projects/users mongodb meilisearch engine-cache knowledge reports reports-link; do
+for d in app uploads images logs projects projects/users mongodb meilisearch engine-cache knowledge reports-link report-sessions; do
   mkdir -p "data/$d"
 done
-chmod 2775 data/projects data/projects/users data/reports
+chmod 2775 data/projects data/projects/users
 
 # 5. Example notes for the landing page, checked against their published checksum.
 if [ ! -d examples/db ]; then
@@ -171,7 +171,9 @@ say "Downloading the images (about 8 GB the first time; this can take a while)..
 docker compose pull || fail "the images could not be downloaded (see the message above). Check that Docker is still running, then run the install command again; it continues where it stopped."
 [ ! -f enable-mongo-auth.sh ] || sh enable-mongo-auth.sh || fail "the database could not be given its password. See: cd $DIR && docker compose logs mongodb"
 [ ! -f own-engine-files.sh ] || sh own-engine-files.sh || fail "the notes engine's files could not be given to your user. See: cd $DIR && docker compose logs engine"
-docker compose up -d || fail "the services did not start. See: cd $DIR && docker compose logs"
+# --remove-orphans: services a newer version no longer has (the shared Reports container
+# before December 2026) are removed, not left running.
+docker compose up -d --remove-orphans || fail "the services did not start. See: cd $DIR && docker compose logs"
 
 say "Starting (about a minute)..."
 # Wait up to 5 minutes, with a line every 15 s. A slow start is not a failed install.

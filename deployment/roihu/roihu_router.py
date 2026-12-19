@@ -10,25 +10,41 @@ the job; Caddy asks `/check` on every request, and only a valid,
 unexpired token yields the job's port and session key, which Caddy adds to the request.
 The cookie holds neither the port nor the key.
 
+Each route has a cookie of its own (`__Host-roihu_route_<route>`), so reports open in several tabs
+of one browser each keep their session. The open page gives the Reports page in that tab the
+session as a backend at `/r/<route>` on this host, so the page's own calls name their route;
+Caddy takes the prefix off after `/check`. Other requests (the page itself, its report
+viewer, OmicsBase's calls with a launch ticket) go to the route of the report or conversation
+they name, or that the page they come from names, else to the newest. A request only ever
+reaches a route whose cookie the browser holds.
+
     roihu_router.py serve          # check service for Caddy (127.0.0.1:18095) and the
                                    # private interface for OmicsBase (Docker network, :18096)
     roihu_router.py add <user> <hours>   # new route; prints its relay settings and key
     roihu_router.py link <route>   # fresh one-time open link
     roihu_router.py remove <route>
     roihu_router.py prune          # drop expired routes
+
+On a server install each report can also run in a container of its own (reports_launcher.py,
+a "container" route): the router listens on the route's port on the app's network only and
+forwards to that session's page server over the session's own network, which the launcher
+connects the router to. It notes when a browser last used each such route, so the launcher can
+stop idle sessions.
 """
 import base64
 import http.client
+import ipaddress
 import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import socket
 import sys
 import threading
 import time
-from http.cookies import SimpleCookie
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -43,7 +59,20 @@ PORTS = range(18100, 18200)
 LISTEN = (os.environ.get("ROIHU_ROUTER_HOST", "127.0.0.1"), 18095)
 # OmicsBase backend, from its Docker network only (librechat_default gateway).
 ADMIN_LISTEN = (os.environ.get("ROIHU_ROUTER_ADMIN_HOST", "172.18.0.1"), 18096)
+# Where linked machines' tunnels listen. A local install sets ROIHU_ROUTER_APP_PEER instead (see
+# serve), so all three listen on the app's network only and not on the session networks.
+LINK_HOST = os.environ.get("ROIHU_ROUTER_LINK_HOST", "0.0.0.0")
+# One cookie per route, __Host-roihu_route_<route>: browsers refuse a __Host- cookie set with a
+# Domain, so a page elsewhere on the parent domain cannot plant one that hides it. A plain
+# roihu_route is from before (one route per browser) and still opens its route.
 COOKIE = "roihu_route"
+ROUTE_COOKIE_NAME = "__Host-roihu_route_"
+ROUTE_COOKIE = re.compile(r"^__Host-roihu_route_([a-f0-9]{16})$")
+# The route a request names: the Reports page's own calls go to /r/<route>/...
+PREFIX = re.compile(r"^/r/([a-f0-9]{16})(?=/|$)")
+CONVERSATION_ID = re.compile(r"^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$")
+# The Reports page's backend entries: one per route, and the one from before.
+BACKEND = "omicsbase-roihu"
 PUBLIC_URL = os.environ.get("ROIHU_PUBLIC_URL", "https://openhands.omicsbase.utu.fi")
 APP_URL = os.environ.get("ROIHU_APP_URL", "https://omicsbase.utu.fi")
 # Local installs: a request without a valid route cookie goes on to the local Reports
@@ -64,46 +93,63 @@ PAIRING_LENGTH = 10
 # the compute node can reach the job's port), so the browser needs a registered backend
 # carrying some key. It gets a placeholder; Caddy replaces it with the job's real key.
 # Opened in a hidden frame by the OmicsBase workspace, the page reports back instead of
-# loading the agent.
+# loading the agent. The backend is the route's own (`/r/<route>` on this host), and it is
+# selected in this tab only (sessionStorage; localStorage is the default for new tabs), so a
+# report opened in another tab leaves this one alone. Entries of routes this browser no longer
+# holds, and the single entry from before, are dropped.
 OPEN_PAGE = """<!doctype html><meta charset="utf-8"><title>Opening Reports</title>
 <script>
-const id = "omicsbase-roihu";
+const id = %(id)s, drop = %(drop)s;
 let list = [];
-try { list = JSON.parse(localStorage.getItem("openhands-backends") || "[]").filter(b => b.id !== id); } catch (e) {}
-list.unshift({id, name: "Reports", host: location.origin, apiKey: "set-by-omicsbase", kind: "local"});
+try { list = JSON.parse(localStorage.getItem("openhands-backends") || "[]").filter(b => b.id !== id && !drop.includes(b.id)); } catch (e) {}
+list.unshift({id, name: "Reports", host: location.origin + %(prefix)s, apiKey: "set-by-omicsbase", kind: "local"});
 localStorage.setItem("openhands-backends", JSON.stringify(list));
 const sel = JSON.stringify({backendId: id});
 localStorage.setItem("openhands-active-backend", sel);
 sessionStorage.setItem("openhands-active-backend", sel);
 if (window.parent !== window) {
-  window.parent.postMessage({type: "omicsbase:roihu-open"}, "%s");
+  window.parent.postMessage({type: "omicsbase:roihu-open"}, %(app)s);
 } else {
   location.replace("/");
 }
-</script>""" % APP_URL
-# Undoes the open page after a disconnect: in a local install the user's machine and the
-# Reports on this machine share one address, so the page must stop using the session's backend.
+</script>"""
+# Undoes the open page for routes that have ended (a stopped session, a disconnected
+# machine): their backends, and a tab's selection of one, are dropped; live ones stay.
 CLOSE_PAGE = """<!doctype html><meta charset="utf-8"><title>Closing Reports</title>
 <script>
-const id = "omicsbase-roihu";
+const drop = %(drop)s;
 try {
-  const list = JSON.parse(localStorage.getItem("openhands-backends") || "[]").filter(b => b.id !== id);
+  const list = JSON.parse(localStorage.getItem("openhands-backends") || "[]").filter(b => !drop.includes(b.id));
   localStorage.setItem("openhands-backends", JSON.stringify(list));
 } catch (e) {}
 for (const store of [localStorage, sessionStorage]) {
   try {
-    if ((JSON.parse(store.getItem("openhands-active-backend") || "null") || {}).backendId === id) {
+    if (drop.includes((JSON.parse(store.getItem("openhands-active-backend") || "null") || {}).backendId)) {
       store.removeItem("openhands-active-backend");
     }
   } catch (e) {}
 }
 if (window.parent !== window) {
-  window.parent.postMessage({type: "omicsbase:roihu-closed"}, "%s");
+  window.parent.postMessage({type: "omicsbase:roihu-closed"}, %(app)s);
 } else {
-  location.replace("%s/");
+  location.replace(%(home)s);
 }
-</script>""" % (APP_URL, APP_URL)
+</script>"""
+
+
+def _html(template, **values):
+    return (template % {k: json.dumps(v) for k, v in {"app": APP_URL, "home": f"{APP_URL}/", **values}.items()}).encode()
+
+
 LOCK = threading.Lock()
+# Container sessions (reports_launcher.py): names the launcher gives, ids of users and reports,
+# and the port their page server listens on in the container.
+SESSION_HOST = re.compile(r"^omicsbase-session-[a-f0-9]{16}$")
+OBJECT_ID = re.compile(r"^[a-f0-9]{24}$")
+SESSION_PORT = 8000
+STARTED = time.time()
+# When a browser last passed /check for each route, in memory only.
+LAST_SEEN = {}
 
 
 def _load(path, default):
@@ -135,29 +181,175 @@ def _live(r):
 
 
 def sign(job, expires, generation=0):
-    claims = {"j": job, "e": expires, "g": generation}
+    # "i", when the cookie was made: with several routes, a request that names none goes to the
+    # newest.
+    claims = {"j": job, "e": expires, "g": generation, "i": int(time.time())}
     body = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
     mac = hmac.new(_secret(), body.encode(), hashlib.sha256).hexdigest()
     return f"{body}.{mac}"
 
 
-def verify(token):
-    """Return the route for a valid, unexpired token, else None."""
+def _token(token, routes=None):
+    """The claims and route of a valid, unexpired token, else None."""
     try:
         body, mac = token.split(".")
         good = hmac.new(_secret(), body.encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(mac, good):
             return None
         claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        route = (_load(ROUTES, {}) if routes is None else routes).get(claims.get("j"))
     except Exception:
         return None
-    route = _load(ROUTES, {}).get(claims.get("j"))
     if not route or claims.get("e", 0) < time.time() or not _live(route):
         return None
     # Signing out raises the route's cookie generation, which ends every older cookie.
     if claims.get("g", 0) != route.get("cookie_generation", 0):
         return None
-    return route
+    return claims, route
+
+
+def verify(token):
+    """Return the route for a valid, unexpired token, else None."""
+    found = _token(token)
+    if found is None:
+        return None
+    LAST_SEEN[found[0]["j"]] = time.time()
+    return found[1]
+
+
+def _cookies(header):
+    """Cookie names and values; the first of a name wins, as the browser sends the most
+    specific first."""
+    out = {}
+    for part in (header or "").split(";"):
+        name, sep, value = part.strip().partition("=")
+        if sep:
+            out.setdefault(name, value)
+    return out
+
+
+def held(header):
+    """The routes this browser holds a valid cookie for, {route: (route data, made at)}, and the
+    names of its route cookies that open nothing any more."""
+    routes = _load(ROUTES, {})
+    found, dead = {}, []
+    for name, value in _cookies(header).items():
+        named = ROUTE_COOKIE.match(name)
+        if not named and name != COOKIE:
+            continue
+        claims = _token(value, routes)
+        # A route's cookie opens that route only.
+        if claims and (not named or named.group(1) == claims[0]["j"]):
+            found[claims[0]["j"]] = (claims[1], claims[0].get("i", 0))
+        else:
+            dead.append(name)
+    return found, dead
+
+
+def _newest(routes, jobs):
+    jobs = list(jobs)
+    return max(jobs, key=lambda j: (routes[j][1], j)) if jobs else None
+
+
+def _for_report(routes, report):
+    """The route of the report's own session, else a machine of the user's (it serves every
+    report)."""
+    own = [j for j, (r, _) in routes.items() if r["meta"].get("report") == report]
+    machines = [j for j, (r, _) in routes.items() if r["meta"].get("kind") in ("attached", "linked")]
+    return _newest(routes, own or machines)
+
+
+# The route each conversation was found on, so a session is asked once, and when one was last
+# found nowhere, so an unknown id is asked about again only after MISS_SECONDS; in memory only.
+CONVERSATIONS = {}
+MISSES = {}
+MISS_SECONDS = 10
+
+
+def _has_conversation(r, conversation):
+    conn = http.client.HTTPConnection(_bind(r), r["port"], timeout=2)
+    try:
+        conn.request("GET", f"/api/conversations/{conversation}", headers={"X-Session-API-Key": r["session_key"]})
+        return conn.getresponse().status == 200
+    except OSError:
+        return False
+    finally:
+        conn.close()
+
+
+def _for_conversation(routes, conversation):
+    """The route whose session has the conversation. The sessions are asked at once (2 s at
+    most), and an id none has is not asked about again for MISS_SECONDS."""
+    job = CONVERSATIONS.get(conversation)
+    if job in routes:
+        return job
+    if time.time() - MISSES.get(conversation, 0) < MISS_SECONDS:
+        return None
+    order = sorted(routes, key=lambda j: (routes[j][1], j), reverse=True)
+    with ThreadPoolExecutor(len(order)) as pool:
+        found = list(pool.map(lambda j: _has_conversation(routes[j][0], conversation), order))
+    job = next((j for j, has in zip(order, found) if has), None)
+    cache = CONVERSATIONS if job else MISSES
+    if len(cache) >= 10000:
+        cache.clear()
+    cache[conversation] = job or time.time()
+    return job
+
+
+def _by_ids(routes, path):
+    """A route for the first report or conversation id in the path that one of them has."""
+    for part in path.split("/"):
+        if OBJECT_ID.match(part):
+            job = _for_report(routes, part)
+        elif CONVERSATION_ID.match(part):
+            job = _for_conversation(routes, part)
+        else:
+            continue
+        if job:
+            return job
+    return None
+
+
+def _ticket_report(authorization):
+    """The report named by an OmicsBase launch ticket (Authorization: Bearer <ticket>). Its
+    signature is not checked here: it only picks among routes this browser already holds."""
+    token = (authorization or "").removeprefix("Bearer ").strip()
+    try:
+        body = token.split(".")[1]
+        report = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))).get("project_id")
+    except Exception:
+        return None
+    return report if isinstance(report, str) and OBJECT_ID.match(report) else None
+
+
+def choose(cookie, uri, authorization="", referer=""):
+    """The route a request is for, among those this browser holds a valid cookie for; None when
+    there is none, or the route the request names is not one of them.
+
+    One route: that one, as with one cookie per browser. Several (reports open in several
+    tabs): the route in a /r/<route> prefix; else the first report or conversation id in the
+    path that a route has, the report in OmicsBase's launch ticket, the route, report or
+    conversation of the page that made the request (Referer); else the newest."""
+    routes, _ = held(cookie)
+    path = urlsplit(uri or "").path
+    named = PREFIX.match(path)
+    if named:
+        job = named.group(1) if named.group(1) in routes else None
+    elif len(routes) <= 1:
+        job = next(iter(routes), None)
+    else:
+        report = _ticket_report(authorization)
+        page = urlsplit(referer or "").path
+        page_named = PREFIX.match(page)
+        job = (_by_ids(routes, path)
+               or (report and _for_report(routes, report))
+               or (page_named and page_named.group(1) in routes and page_named.group(1))
+               or _by_ids(routes, page)
+               or _newest(routes, routes))
+    if not job:
+        return None
+    LAST_SEEN[job] = time.time()
+    return routes[job][0]
 
 
 def _sync_authfile(routes):
@@ -168,13 +360,14 @@ def _sync_authfile(routes):
     _save(AUTHFILE, users)
 
 
-def create_route(user, hours, meta=None, session_key=None, link=None):
+def create_route(user, hours, meta=None, session_key=None, link=None, forward=None):
     """New route for one job of `user`: tunnel port, relay credential, session key.
 
     `hours` None makes a route that does not expire (an attached machine). `meta` is kept
     with the route for OmicsBase (job ids, settings, encrypted token, machine name). A linked
-    machine brings its own session key and the `link` the router dials out with. "busy" when
-    the user already has a live route for the report named in `meta`."""
+    machine brings its own session key and the `link` the router dials out with; a container
+    session the `forward` target ({"host", "bind"}). "busy" when the user already has a live
+    route for the report named in `meta`."""
     report = (meta or {}).get("report")
     with LOCK:
         routes = _prune(_load(ROUTES, {}))
@@ -199,11 +392,15 @@ def create_route(user, hours, meta=None, session_key=None, link=None):
         }
         if link:
             routes[job]["link"] = link
+        if forward:
+            routes[job]["forward"] = forward
         _save(ROUTES, routes)
         _sync_authfile(routes)
         r = routes[job]
     if link:
         _start_link(job, r)
+    if forward:
+        _start_forward(job, r)
     return {
         "route": job,
         "expires": r["expires"],
@@ -281,7 +478,7 @@ def report_routes():
     """Every live Roihu job that serves one report, for OmicsBase to keep a copy of its site."""
     routes = _load(ROUTES, {})
     return [{"route": j, "user": r["user"], "report": _report_job(r)}
-            for j, r in routes.items() if _live(r) and _report_job(r) and _listening(r["port"])]
+            for j, r in routes.items() if _live(r) and _report_job(r) and _listening(r["port"], _bind(r))]
 
 
 def site_request(job, user, archive=False, exclude=()):
@@ -298,25 +495,81 @@ def site_request(job, user, archive=False, exclude=()):
     if archive:
         body = json.dumps({"exclude": [str(p) for p in exclude]}).encode()
         headers["Content-Type"] = "application/json"
-    conn = http.client.HTTPConnection("127.0.0.1", r["port"], timeout=SITE_TIMEOUT)
+    conn = http.client.HTTPConnection(_bind(r), r["port"], timeout=SITE_TIMEOUT)
     conn.request("POST" if archive else "GET", path, body=body, headers=headers)
     return conn.getresponse()
 
 
-def _listening(port):
+def _address(host):
+    """An address to listen on; a name is looked up, and must have one address only."""
+    try:
+        socket.inet_aton(host)
+        return host
+    except OSError:
+        pass
+    found = sorted({a[4][0] for a in socket.getaddrinfo(host, None, socket.AF_INET)})
+    if len(found) != 1:
+        raise SystemExit(f"roihu_router: {host} has {len(found)} addresses ({', '.join(found)}); name one")
+    return found[0]
+
+
+def _address_toward(peers):
+    """This machine's own address on the network it shares with the first of `peers` whose name
+    resolves: the source address the kernel picks to reach it (a UDP connect sends nothing, so
+    the peer need not answer). On a local install the peers are services on the app's network
+    only, so the answer is the router's address there, however many session networks the
+    launcher has connected it to (they stay connected across restarts). Waits as long as it
+    takes: on a first start the peers' images may still be downloading."""
+    waiting = False
+    while True:
+        for peer in peers:
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.connect((_address(peer), 9))
+                    return s.getsockname()[0]
+            except OSError:  # its name does not resolve yet
+                pass
+        if not waiting:
+            print(f"roihu_router: waiting for {' or '.join(peers)}", file=sys.stderr, flush=True)
+            waiting = True
+        time.sleep(1)
+
+
+def _bind(r):
+    """Where the route's port listens: a container session's forwarder on the app's network,
+    a linked machine's tunnel at LINK_HOST, every other route on this machine's loopback."""
+    if r.get("forward"):
+        return r["forward"]["bind"]
+    if r.get("link") and LINK_HOST != "0.0.0.0":
+        return _address(LINK_HOST)
+    return "127.0.0.1"
+
+
+def _forward_address(bind):
+    """Whether a forwarder may listen here: one IPv4 address, not every address of the router
+    (which would include the session networks) and not a multicast or broadcast one."""
+    try:
+        socket.inet_aton(str(bind))
+        address = ipaddress.IPv4Address(str(bind))
+    except (OSError, ValueError):
+        return False
+    return not (address.is_unspecified or address.is_multicast or address == ipaddress.IPv4Address("255.255.255.255"))
+
+
+def _listening(port, host="127.0.0.1"):
     """Whether a tunnel is bound to this port on the VM."""
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=1):
+        with socket.create_connection((host, port), timeout=1):
             return True
     except OSError:
         return False
 
 
-def _answers(port):
+def _answers(port, host="127.0.0.1"):
     """Whether the machine behind a linked route answers. Its tunnel client keeps listening
     here while the machine is down, so a listening port alone proves nothing."""
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
+        with socket.create_connection((host, port), timeout=2) as conn:
             conn.settimeout(3)
             conn.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
             return conn.recv(1).startswith(b"H")
@@ -330,7 +583,9 @@ def connected(job, user=None):
     r = _owned(_load(ROUTES, {}), job, user)
     if r is None:
         return None
-    return _answers(r["port"]) if r.get("link") else _listening(r["port"])
+    if r.get("link") or r.get("forward"):
+        return _answers(r["port"], _bind(r))
+    return _listening(r["port"])
 
 
 def _prune(routes):
@@ -429,7 +684,7 @@ def _start_link(job, r):
     host = link["address"] if ":" not in link["address"] or link["address"].startswith("[") else f"[{link['address']}]"
     LINKS[job] = subprocess.Popen(
         ["chisel", "client", "--fingerprint", link["fingerprint"], f"http://{host}:{link['port']}",
-         f"0.0.0.0:{r['port']}:127.0.0.1:{link['target']}"],
+         f"{_address(LINK_HOST)}:{r['port']}:127.0.0.1:{link['target']}"],
         env={"PATH": os.environ.get("PATH", ""), "AUTH": link["auth"]},
     )
 
@@ -438,6 +693,128 @@ def _stop_link(job):
     client = LINKS.pop(job, None)
     if client is not None:
         client.terminate()
+
+
+# Forwarders to container sessions, by route.
+FORWARDS = {}
+
+
+def _pipe(src, dst):
+    """Copy one direction until it ends, then end both sockets."""
+    try:
+        while data := src.recv(1 << 16):
+            dst.sendall(data)
+    except OSError:
+        pass
+    for s in (src, dst):
+        try:
+            s.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        s.close()
+
+
+class Forwarder:
+    """Accept on (bind, port) and pipe each connection to the session's page server."""
+
+    def __init__(self, bind, port, host):
+        self.host = host
+        self.server = socket.create_server((bind, port))
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        while True:
+            try:
+                client, _ = self.server.accept()
+            except OSError:  # closed
+                return
+            threading.Thread(target=self._connect, args=(client,), daemon=True).start()
+
+    def _connect(self, client):
+        try:
+            upstream = socket.create_connection((self.host, SESSION_PORT), timeout=10)
+            upstream.settimeout(None)
+        except OSError:
+            client.close()
+            return
+        threading.Thread(target=_pipe, args=(client, upstream), daemon=True).start()
+        _pipe(upstream, client)
+
+    def close(self):
+        # On Linux close() alone leaves the port listening while _accept waits in accept().
+        try:
+            self.server.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.server.close()
+
+
+def _start_forward(job, r):
+    _stop_forward(job)
+    try:
+        FORWARDS[job] = Forwarder(r["forward"]["bind"], r["port"], r["forward"]["host"])
+    except OSError as e:  # the address is gone, until the launcher gives the new one
+        print(f"route {job}: cannot listen on {r['forward']['bind']}:{r['port']}: {e}", file=sys.stderr, flush=True)
+
+
+def _stop_forward(job):
+    forwarder = FORWARDS.pop(job, None)
+    if forwarder is not None:
+        forwarder.close()
+
+
+def create_container_route(user, report, host, bind):
+    """A route to a container session of one report (reports_launcher.py). It does not expire:
+    the launcher stops idle sessions. None for ids or a host the launcher never makes."""
+    if not (OBJECT_ID.match(str(user)) and OBJECT_ID.match(str(report)) and SESSION_HOST.match(str(host))):
+        return None
+    if not _forward_address(bind):
+        return None
+    meta = {"kind": "container", "report": report, "host": host, "startedAt": int(time.time())}
+    return create_route(user, None, meta, forward={"host": host, "bind": bind})
+
+
+def rebind(job, bind):
+    """Listen for a container route on the router's new address on the app's network, or try
+    again at the same one when the forwarder could not listen."""
+    if not _forward_address(bind):
+        return False
+    with LOCK:
+        routes = _load(ROUTES, {})
+        r = routes.get(job)
+        if r is None or not r.get("forward"):
+            return False
+        r["forward"]["bind"] = bind
+        _save(ROUTES, routes)
+    _start_forward(job, r)
+    return True
+
+
+def _running(r):
+    """How many conversations the session's agent is working on; None when it does not say."""
+    try:
+        conn = http.client.HTTPConnection(_bind(r), r["port"], timeout=5)
+        conn.request("GET", "/api/conversations/count?status=running",
+                     headers={"X-Session-API-Key": r["session_key"]})
+        res = conn.getresponse()
+        return int(res.read()) if res.status == 200 else None
+    except (OSError, ValueError):
+        return None
+
+
+def container_routes():
+    """Every container route, with seconds since a browser last used it and whether its agent
+    is working, for the launcher."""
+    now = time.time()
+    out = []
+    for job, r in _load(ROUTES, {}).items():
+        if r["meta"].get("kind") != "container":
+            continue
+        seen = max(LAST_SEEN.get(job, 0), r["meta"].get("startedAt", 0), STARTED)
+        out.append({"route": job, "user": r["user"], "report": r["meta"].get("report"),
+                    "host": r["meta"].get("host"), "bind": _bind(r), "idle": int(now - seen),
+                    "running": _running(r), "forwarding": job in FORWARDS})
+    return out
 
 
 def link_machine(user, pairing):
@@ -472,19 +849,40 @@ def remove(job, user=None):
             _save(ROUTES, routes)
             _sync_authfile(routes)
             _stop_link(job)
+            _stop_forward(job)
+            LAST_SEEN.pop(job, None)
             return True
     return False
+
+
+def _backends(dead, header):
+    """The Reports page's backend entries to drop: those of these ended route cookies, and the
+    single entry from before (at the host's root) unless its cookie still opens a route."""
+    legacy_live = COOKIE in _cookies(header) and COOKIE not in dead
+    return [BACKEND] * (not legacy_live) + [f"{BACKEND}-{m.group(1)}" for m in map(ROUTE_COOKIE.match, dead) if m]
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def _page(self, body, cookies):
+        self.send_response(200)
+        for cookie in cookies:
+            self.send_header("Set-Cookie", f"{cookie}; Path=/; Secure; HttpOnly; SameSite=Lax")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         url = urlsplit(self.path)
         if url.path == "/check":
-            cookie = SimpleCookie(self.headers.get("Cookie", ""))
-            route = verify(cookie[COOKIE].value) if COOKIE in cookie else None
+            # Caddy's forward_auth passes the request's own path in X-Forwarded-Uri.
+            route = choose(self.headers.get("Cookie", ""), self.headers.get("X-Forwarded-Uri", ""),
+                           self.headers.get("Authorization", ""), self.headers.get("Referer", ""))
             if route is None:
                 self.send_response(204 if CHECK_FALLBACK else 401)
                 self.end_headers()
@@ -495,28 +893,23 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
         elif url.path == "/roihu/open":
             token = use_open_code(parse_qs(url.query).get("c", [""])[0])
-            if token is None:
+            found = token and _token(token)
+            if not found:
                 self.send_response(403)
                 self.end_headers()
                 return
-            body = OPEN_PAGE.encode()
-            self.send_response(200)
-            self.send_header("Set-Cookie", f"{COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Lax")
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            job = found[0]["j"]
+            # The browser's cookies of ended routes go, with their backends in the page.
+            cookie = self.headers.get("Cookie", "")
+            dead = [name for name in held(cookie)[1] if name != f"{ROUTE_COOKIE_NAME}{job}"]
+            page = _html(OPEN_PAGE, id=f"{BACKEND}-{job}", prefix=f"/r/{job}", drop=_backends(dead, cookie))
+            self._page(page, [f"{ROUTE_COOKIE_NAME}{job}={token}"] + [f"{name}=; Max-Age=0" for name in dead])
         elif url.path == "/roihu/close":
-            body = CLOSE_PAGE.encode()
-            self.send_response(200)
-            self.send_header("Set-Cookie", f"{COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax")
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            # Only routes that have ended are closed: the app calls this after a stop, and
+            # reports open in other tabs keep their sessions.
+            cookie = self.headers.get("Cookie", "")
+            dead = held(cookie)[1]
+            self._page(_html(CLOSE_PAGE, drop=_backends(dead, cookie)), [f"{name}=; Max-Age=0" for name in dead])
         else:
             self.send_response(404)
             self.end_headers()
@@ -538,6 +931,11 @@ class AdminHandler(BaseHTTPRequestHandler):
     GET    /report-routes                         -> {"routes": [...]}: live Roihu jobs of every user
     GET    /routes/<id>/site?user=                -> the job's rendered site: file list
     POST   /routes/<id>/site?user= {"exclude"}    -> the site as a zip
+    POST   /containers          {"user", "report", "host", "bind"} -> route and session key of a
+                                container session (reports_launcher.py); 409 as above
+    PUT    /containers/<id>/bind {"bind"}        -> listen on the router's new address
+    GET    /containers                           -> {"routes": [...]}: container routes, idle
+                                seconds and running conversations
     DELETE /routes/<id>?user=
     """
 
@@ -603,6 +1001,14 @@ class AdminHandler(BaseHTTPRequestHandler):
             if route == "busy":
                 return self._reply(409, {"error": "this report already has a session"})
             return self._reply(201, route)
+        if parts == ["containers"]:
+            try:
+                route = create_container_route(body.get("user"), body.get("report"), body.get("host"), body.get("bind"))
+            except RuntimeError as e:
+                return self._reply(503, {"error": str(e)})
+            if route == "busy":
+                return self._reply(409, {"error": "this report already has a session"})
+            return self._reply(201, route) if route else self._reply(400, {"error": "user, report, host and bind required"})
         if parts == ["pairings"]:
             if not body.get("user"):
                 return self._reply(400, {"error": "user required"})
@@ -642,6 +1048,12 @@ class AdminHandler(BaseHTTPRequestHandler):
         body = self._body()
         if len(parts) == 3 and parts[0] == "routes" and parts[2] == "meta" and isinstance(body.get("meta"), dict):
             return self._reply(204) if set_meta(parts[1], body.get("user"), body["meta"]) else self._reply(404)
+        if len(parts) == 3 and parts[0] == "containers" and parts[2] == "bind":
+            try:
+                socket.inet_aton(str(body.get("bind")))
+            except OSError:
+                return self._reply(400, {"error": "bind address required"})
+            return self._reply(204) if rebind(parts[1], body["bind"]) else self._reply(404)
         if len(parts) == 3 and parts[0] == "routes" and parts[2] == "expires":
             expires = body.get("expires")
             if not isinstance(expires, (int, float)) or not 0 < expires - time.time() <= 36.25 * 3600:
@@ -657,6 +1069,8 @@ class AdminHandler(BaseHTTPRequestHandler):
             return self._reply(200, {"routes": user_routes(user)})
         if parts == ["report-routes"]:
             return self._reply(200, {"routes": report_routes()})
+        if parts == ["containers"]:
+            return self._reply(200, {"routes": container_routes()})
         if len(parts) == 3 and parts[0] == "routes" and parts[2] == "site" and user:
             return self._site(parts[1], user)
         if len(parts) == 2 and parts[0] == "routes" and user:
@@ -680,15 +1094,23 @@ def _serve(address, handler):
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "serve":
+        # A local install: every listener on the router's address on the app's network.
+        peers = os.environ.get("ROIHU_ROUTER_APP_PEER", "").split()
+        if peers:
+            here = _address_toward(peers)
+            LISTEN, ADMIN_LISTEN, LINK_HOST = (here, LISTEN[1]), (here, ADMIN_LISTEN[1]), here
+            print(f"roihu_router: listening on {here}, the app's network", file=sys.stderr, flush=True)
         for job, r in _load(ROUTES, {}).items():
             if r.get("link") and _live(r):
                 _start_link(job, r)
+            if r.get("forward") and _live(r):
+                _start_forward(job, r)
         if not os.environ.get("ROIHU_ROUTER_ADMIN_SECRET") and not ADMIN_SECRET.exists():
             ADMIN_SECRET.write_text(secrets.token_hex(32))
             ADMIN_SECRET.chmod(0o600)
-        _serve(ADMIN_LISTEN, AdminHandler)
+        _serve((_address(ADMIN_LISTEN[0]), ADMIN_LISTEN[1]), AdminHandler)
         threading.Thread(target=_prune_loop, daemon=True).start()
-        ThreadingHTTPServer(LISTEN, Handler).serve_forever()
+        ThreadingHTTPServer((_address(LISTEN[0]), LISTEN[1]), Handler).serve_forever()
     elif cmd == "add" and len(sys.argv) == 4:
         print(json.dumps(create_route(sys.argv[2], float(sys.argv[3])), indent=2))
     elif cmd == "link" and len(sys.argv) == 3:

@@ -194,7 +194,7 @@ Inside `data/`:
 | `uploads/`, `images/` | Files and images uploaded in the app |
 | `meilisearch/` | The search index |
 | `engine-cache/` | Downloaded ExperimentHub and AnnotationHub data, so it is not fetched again |
-| `reports/` | The Reports agent's settings and conversations |
+| `report-sessions/` | Each report's Reports home: the agent's settings and conversations, one folder per person and report |
 | `reports-link/` | Links to machines added with **Use my own computer** |
 | `logs/` | App logs |
 

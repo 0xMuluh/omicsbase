@@ -32,7 +32,7 @@ Set it to a version to stay on that version; `latest` follows the newest. To set
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `UID` | your user id | The user the containers run as, so files in `data/` stay yours |
-| `GID` | your group id | Your group. Reports runs as another user in this group, so it can write to `data/projects` and `data/reports`. |
+| `GID` | your group id | Your group. Reports runs as another user in this group, so it can write to `data/projects`. |
 
 The installer fills these in with the output of `id -u` and `id -g`. Change them only if you move OmicsBase to another machine or user, where these ids differ. See [Move to another machine](updating.qmd#move).
 
@@ -191,7 +191,21 @@ For sign-in through your organisation, add its settings to `.env` as described i
 
 ### Reports with several users {#server-reports}
 
-Reports runs in one container for everyone, so the people on one server can read each other's reports. **Use my own computer** on the Reports page gives a person a Reports session of their own, but here the server opens the connection to that computer, so it works only for computers the server can reach, such as machines on the same network. See [Architecture](../develop/architecture.qmd).
+Each report that someone opens in Reports gets a container of its own. It holds only that report's folder and a home of its own, has no OmicsBase secret, and cannot reach the other reports' containers or the rest of OmicsBase. A session stops when nobody has used it for a while and its agent is not working.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `OMICSBASE_REPORTS_MAX_SESSIONS` | one per 2 GB of memory above 3 GB, at most 28 | How many Reports sessions run at once on this machine |
+| `OMICSBASE_REPORTS_SESSIONS_PER_USER` | `3` | How many of them one person may have |
+| `OMICSBASE_REPORTS_SESSION_MEMORY` | `4g` | The most memory one session may use |
+| `OMICSBASE_REPORTS_SESSION_CPUS` | `2` | The most processors one session may use |
+| `OMICSBASE_REPORTS_IDLE_MINUTES` | `30` | Minutes without use after which a session whose agent is not working stops |
+
+A session uses about 1.2 GB of memory at rest and more while its agent runs code. For about ten sessions at once, give the server 32 GB.
+
+Reports settings, such as the model's key, are kept per report: a person enters them again in each new report. Several reports can be open in tabs of one browser, each with its own session.
+
+**Use my own computer** on the Reports page gives a person a Reports session on their own computer, but here the server opens the connection to that computer, so it works only for computers the server can reach, such as machines on the same network. See [Architecture](../develop/architecture.qmd).
 
 ## Install-time settings {#install-time}
 

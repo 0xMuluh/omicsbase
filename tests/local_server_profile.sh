@@ -12,6 +12,7 @@ cd "$WORK"
 cat > .env <<ENV
 OMICSBASE_AUTH_SECRET=x
 OMICSBASE_LINK_SECRET=x
+OMICSBASE_LAUNCHER_SECRET=x
 MEILI_MASTER_KEY=x
 MONGO_PASSWORD=x
 RAG_DB_PASSWORD=x
@@ -34,7 +35,7 @@ checks = {
     "registration follows .env": env["api"].get("ALLOW_REGISTRATION") == "false",
     "Reports is announced on 8443": env["api"].get("OMICSBASE_OPENHANDS_PUBLIC_URL") == "https://omics.example.org:8443",
     "the engine hands out https plot addresses": env["engine"].get("BASE_URL") == "https://omics.example.org/omics-engine",
-    "Reports answers the https app": env["reports"].get("DOMAIN_CLIENT") == "https://omics.example.org",
+    "Reports sessions answer the https app": env["reports-launcher"].get("DOMAIN_CLIENT") == "https://omics.example.org",
 }
 failed = [name for name, ok in checks.items() if not ok]
 for name in checks:
