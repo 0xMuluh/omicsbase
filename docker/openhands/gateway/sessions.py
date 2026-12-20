@@ -49,6 +49,12 @@ ACP_ENGINES = {
         "model": "gemini-3.8-flash",
         "secrets": {"GEMINI_API_KEY": _GOOGLE_KEY_VARS, "GOOGLE_API_KEY": _GOOGLE_KEY_VARS},
     },
+    # Antigravity signs in with a Google account (Google AI Pro/Ultra or free). The models
+    # it offers depend on the account, so it starts on its own default model.
+    "antigravity": {
+        "model": None,
+        "secrets": {"GEMINI_API_KEY": _GOOGLE_KEY_VARS},
+    },
     "pi": {
         "model": "anthropic/claude-opus-5-5",
         "secrets": {"ANTHROPIC_API_KEY": ["ANTHROPIC_API_KEY"]},
