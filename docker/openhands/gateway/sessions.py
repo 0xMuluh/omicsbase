@@ -31,8 +31,10 @@ DEFAULT_PROFILE = "omicsbase-default"
 
 # ACP engines offered in Reports. Launch commands and their pinned versions come from the
 # OpenHands SDK registry, so they move with each OpenHands update. Per engine: the default
-# model, extra launch arguments, and each secret the agent needs with the environment
-# variables it is filled from (first one set wins).
+# model and each secret the agent needs with the environment variables it is filled from
+# (first one set wins). Gemini CLI trusts the report folder through
+# GEMINI_CLI_TRUST_WORKSPACE in the image (what its --skip-trust sets), so every engine runs
+# its registry command unchanged and its profile opens as that agent in the profile editor.
 _GOOGLE_KEY_VARS = ["GEMINI_API_KEY", "GOOGLE_KEY", "GOOGLE_API_KEY"]
 ACP_ENGINES = {
     "claude-code": {
@@ -45,7 +47,6 @@ ACP_ENGINES = {
     },
     "gemini-cli": {
         "model": "gemini-3.8-flash",
-        "args": ["--skip-trust"],
         "secrets": {"GEMINI_API_KEY": _GOOGLE_KEY_VARS, "GOOGLE_API_KEY": _GOOGLE_KEY_VARS},
     },
     "pi": {
@@ -433,6 +434,22 @@ async def session(
 
 # OpenHands' own agent profile; picking Default OpenHands in Reports makes it active again.
 DEFAULT_AGENT_PROFILE = "default"
+MAX_ACP_PROFILE_NAMES = 10
+
+
+async def _acp_profile_name(client: httpx.AsyncClient, headers: dict, acp_server: str) -> str:
+    """The engine's agent profile, named as OpenHands' first-run setup names it (codex,
+    codex-2, …), so an engine picked in Reports and in that setup share one profile."""
+    for attempt in range(1, MAX_ACP_PROFILE_NAMES + 1):
+        name = acp_server if attempt == 1 else f"{acp_server}-{attempt}"
+        resp = await client.get(f"{AGENT_SERVER_URL}/api/agent-profiles/{name}", headers=headers)
+        if resp.status_code == 404:
+            return name
+        resp.raise_for_status()
+        profile = resp.json().get("profile") or {}
+        if profile.get("agent_kind") == "acp" and profile.get("acp_server") == acp_server:
+            return name
+    raise HTTPException(status_code=409, detail=f"No free agent profile name for {acp_server}")
 
 
 async def _saved_secrets(client: httpx.AsyncClient, headers: dict) -> dict:
@@ -528,7 +545,7 @@ async def create_conversation(
                 agent_settings.pop("llm", None)
                 agent_settings["agent_kind"] = "acp"
                 agent_settings["acp_server"] = provider.key
-                agent_settings["acp_command"] = [*provider.default_command, *acp.get("args", [])]
+                agent_settings["acp_command"] = list(provider.default_command)
                 agent_settings["acp_model"] = model
                 agent_settings["acp_prompt_timeout"] = ACP_PROMPT_TIMEOUT
                 # A saved secret wins; otherwise the gateway's environment (the VM and local
@@ -537,11 +554,12 @@ async def create_conversation(
                     value = next((os.environ[n] for n in env_names if os.environ.get(n)), None)
                     if value and secret_name not in secrets:
                         secrets[secret_name] = {"kind": "StaticSecret", "value": value}
-                await _activate_agent_profile(client, headers, f"omicsbase-{agent_engine}", {
+                profile_name = await _acp_profile_name(client, headers, provider.key)
+                await _activate_agent_profile(client, headers, profile_name, {
                     "agent_kind": "acp",
                     "acp_server": provider.key,
                     "acp_model": model,
-                    "acp_args": acp.get("args") or None,
+                    "acp_args": None,
                     "acp_prompt_timeout": ACP_PROMPT_TIMEOUT,
                 })
             else:  # "openhands" default

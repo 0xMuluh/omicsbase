@@ -85,6 +85,10 @@ ENV AGENT_CANVAS_DISABLE_TELEMETRY=1 \
     VITE_DO_NOT_TRACK=1 \
     DO_NOT_TRACK=1
 
+# Gemini CLI works in the report folder without asking whether to trust it (what its
+# --skip-trust flag sets). The agent server passes its environment to the agents it starts.
+ENV GEMINI_CLI_TRUST_WORKSPACE=true
+
 USER openhands
 WORKDIR /opt/agent-canvas
 EXPOSE 8000

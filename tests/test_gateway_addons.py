@@ -155,6 +155,76 @@ def start_conversation(load, tmp_path, monkeypatch):
     return sent
 
 
+def launch_engine(load, tmp_path, monkeypatch, engine, profiles):
+    """Open a report with an ACP engine; returns the conversation payload and the profile calls."""
+    sent, saved, activated = {}, {}, []
+
+    def agent_server(request):
+        path = request.url.path
+        if request.method == "POST" and path == "/api/conversations":
+            sent.update(json.loads(request.content))
+            return httpx.Response(200, json={"id": "c1"})
+        if path == "/api/settings":
+            return httpx.Response(200, json={"agent_settings": {}})
+        if path == "/api/settings/secrets":
+            return httpx.Response(200, json={"secrets": []})
+        if path == "/api/agent-profiles":
+            listed = [{"id": f"id-{n}", "name": n} for n in [*profiles, *saved]]
+            return httpx.Response(200, json={"profiles": listed})
+        if path.endswith("/activate"):
+            activated.append(path.split("/")[-2])
+            return httpx.Response(200, json={})
+        name = path.rsplit("/", 1)[-1]
+        if request.method == "POST":
+            saved[name] = json.loads(request.content)
+            return httpx.Response(200, json={})
+        if name in profiles:
+            return httpx.Response(200, json={"profile": profiles[name]})
+        return httpx.Response(404, json={})
+
+    app = load("gateway.app").app
+    sessions = sys.modules["gateway.sessions"]
+    monkeypatch.setattr(sessions, "SESSION_REGISTRY_DIR", tmp_path / "sessions")
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(agent_server), **kw))
+    ticket = jwt.encode({"sub": "u1", "project_id": REPORT}, "any-secret", algorithm="HS256")
+    res = TestClient(app).post(
+        "/api/omicsbase/conversations", json={"ticket": ticket, "agent_engine": engine}, headers=KEY
+    )
+    assert res.status_code == 200
+    return sent, saved, activated
+
+
+def test_an_engine_shares_the_profile_openhands_setup_makes(load, tmp_path, monkeypatch):
+    """Reports and OpenHands' first-run setup both use the agent's own name, so picking an
+    engine in either place leaves one profile per agent."""
+    opencode = {"agent_kind": "acp", "acp_server": "opencode"}
+    _, saved, activated = launch_engine(load, tmp_path, monkeypatch, "opencode", {"opencode": opencode})
+    assert list(saved) == ["opencode"]
+    assert activated == ["id-opencode"]
+
+
+def test_an_engine_never_takes_over_another_agents_profile(load, tmp_path, monkeypatch):
+    _, saved, activated = launch_engine(
+        load, tmp_path, monkeypatch, "codex", {"codex": {"agent_kind": "openhands"}}
+    )
+    assert list(saved) == ["codex-2"]
+    assert activated == ["id-codex-2"]
+
+
+def test_gemini_runs_its_registry_command(load, tmp_path, monkeypatch):
+    """No extra flags, so the profile editor shows the Gemini CLI preset and its sign-in;
+    the image trusts the report folder through GEMINI_CLI_TRUST_WORKSPACE."""
+    from openhands.sdk.settings.acp_providers import get_acp_provider
+
+    sent, saved, _ = launch_engine(load, tmp_path, monkeypatch, "gemini-cli", {})
+    command = list(get_acp_provider("gemini-cli").default_command)
+    assert sent["agent_settings"]["acp_command"] == command
+    assert saved["gemini-cli"]["acp_args"] is None
+    dockerfile = (GATEWAY_PARENT / "Dockerfile").read_text()
+    assert "ENV GEMINI_CLI_TRUST_WORKSPACE=true" in dockerfile
+
+
 def test_plugin_folders_never_go_into_the_payload(load, tmp_path, monkeypatch):
     """Plugins load as ambient plugins from ~/.agents/plugins (report_home.sh); sent with a
     conversation they would be stored with it and outlive the kill switch."""
