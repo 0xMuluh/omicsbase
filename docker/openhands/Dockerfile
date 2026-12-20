@@ -80,6 +80,18 @@ RUN curl -fsSL -o /tmp/chisel.gz \
     && chmod 755 /usr/local/bin/chisel /opt/omicsbase && chmod 644 /opt/omicsbase/roihu_router.py /opt/omicsbase/reports_launcher.py \
     && rm /tmp/chisel.gz
 
+# 7. Antigravity CLI (agy) for the Antigravity agent and its Google sign-in (Google AI
+# Pro/Ultra and free accounts): Google's Linux build, pinned to the address and SHA-512 of
+# its release manifest (antigravity.google/cli/install.sh reads the same manifest).
+ARG AGY_VERSION=1.6.1-5833254750781440
+ARG AGY_SHA512=30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0
+RUN curl -fsSL -o /tmp/agy.tar.gz \
+        "https://storage.googleapis.com/antigravity-public/antigravity-cli/${AGY_VERSION}/linux-x64/cli_linux_x64.tar.gz" \
+    && echo "${AGY_SHA512}  /tmp/agy.tar.gz" | sha512sum -c - \
+    && tar -xzf /tmp/agy.tar.gz -C /tmp antigravity \
+    && install -m 755 /tmp/antigravity /usr/local/bin/agy \
+    && rm /tmp/agy.tar.gz /tmp/antigravity
+
 # No usage analytics from the Reports page or the agent server.
 ENV AGENT_CANVAS_DISABLE_TELEMETRY=1 \
     VITE_DO_NOT_TRACK=1 \
@@ -88,6 +100,9 @@ ENV AGENT_CANVAS_DISABLE_TELEMETRY=1 \
 # Gemini CLI works in the report folder without asking whether to trust it (what its
 # --skip-trust flag sets). The agent server passes its environment to the agents it starts.
 ENV GEMINI_CLI_TRUST_WORKSPACE=true
+
+# The image is read-only: agy must not try to update itself.
+ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
 
 USER openhands
 WORKDIR /opt/agent-canvas
