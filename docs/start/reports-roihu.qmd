@@ -12,7 +12,7 @@ If you have no CSC account, run Reports on [your own computer](reports-own-compu
 - [ ] **A CSC account**. [How to get one](#csc-account).
 - [ ] **A CSC project with Roihu**, which pays for computing time. [How to join or create one](#csc-project).
 - [ ] **A CSC access token**, valid for one day, which OmicsBase uses to start Roihu for you. Get a new one each time you start. [How to get one](#access-token).
-- [ ] **Your own model key** for the model the agent uses. See [Models](models.qmd).
+- [ ] **Your own model key**, or a ChatGPT, Google, GitHub Copilot or SuperGrok subscription to sign in with. See [Models](models.qmd) and [Choose an agent](#agent-and-model).
 
 ## Start a session {#start}
 
@@ -43,7 +43,7 @@ If you have no CSC account, run Reports on [your own computer](reports-own-compu
 
    <!-- screenshot: session-bar — the green "Roihu session running" bar with project, cores, memory and end time; highlight the Stop session button on the right -->
 
-8. Choose an agent and add your model key. [How](#agent-and-model).
+8. Choose an agent and add your key or sign in. [How](#agent-and-model).
 
    <!-- screenshot: workspace — the running workspace with the agent panel, the file tree and the agent menu open on Switch Agent Engine -->
 
@@ -71,26 +71,30 @@ The first time anyone in a project launches Reports, Roihu downloads the Reports
 
 ## Choose an agent and add your key {#agent-and-model}
 
-Add your key first, then choose the agent.
+1. In the workspace header, open the agent menu. Its tooltip says **Agent:** and the agent's name.
+2. Under **Switch Agent Engine**, choose the agent. This starts a new conversation with it in the report's folder.
+3. Choose **Agents** in the workspace sidebar and open the agent you chose. It is listed by a short name, such as `codex`, `antigravity` or, for Default OpenHands, `default`. Under **Credentials**, add your key or sign in with a subscription you already pay for:
 
-1. In the workspace, open **Settings** (the gear at the bottom left) and add the key for the agent you want:
-
-   | Agent | Where | Name |
+   | Agent | Key | Or sign in with |
    | --- | --- | --- |
-   | **Claude Code**, **Pi** | **Secrets** → add a secret | `ANTHROPIC_API_KEY` |
-   | **Codex Agent** | **Secrets** → add a secret | `OPENAI_API_KEY` |
-   | **Gemini CLI** | **Secrets** → add a secret | `GEMINI_API_KEY` |
-   | **OpenCode** | Nothing: it uses OpenCode's free models, chosen in the model menu below the message box | none |
-   | **Default OpenHands** | **LLM** → **Add LLM Profile**: the provider, the model and the key | |
+   | **Claude Code**, **Pi** | `ANTHROPIC_API_KEY` | |
+   | **Codex Agent** | `OPENAI_API_KEY` | ChatGPT |
+   | **Gemini CLI** | `GEMINI_API_KEY` | Google, for Gemini Code Assist Standard or Enterprise |
+   | **Antigravity** | `GEMINI_API_KEY` | Google: Google AI Pro, Ultra or a free Google account |
+   | **OpenCode** | None: it starts on OpenCode's free models, chosen in the model menu below the message box | ChatGPT, GitHub Copilot or SuperGrok |
+   | **Default OpenHands** | **Add LLM Profile**: the provider, the model and the key | |
 
-   Type the secret's name exactly as shown. Your keys stay in your Reports folder on Roihu.
+   - **A key**: paste it into the field with its name and choose **Save**.
+   - **ChatGPT, GitHub Copilot or SuperGrok**: choose **Sign in with ChatGPT**, **Sign in with GitHub Copilot** or **Sign in with SuperGrok**. Open the sign-in page it shows, sign in and enter the code shown next to the link.
+   - **Google**: choose **Sign in with Google** and sign in on the page that opens. Copy the code Google shows into **Code from Google** and choose **Finish sign-in**. For Antigravity, the whole address of the page Google opens works too.
 
-2. In the workspace header, open the agent menu. Its tooltip says **Agent:** and the agent's name.
-3. Under **Switch Agent Engine**, choose the agent. This starts a new conversation with it in the report's folder. Start later conversations the same way: **New Chat** starts one outside the report's folder. [Write a report](write-report.qmd) goes on from here.
+   Your keys and sign-ins are saved in this report's folder on Roihu. A new report needs them again.
 
-If the agent answers **Authentication required**, its secret is missing or has a different name. Add it under **Secrets** and switch to the agent again. A conversation from an earlier session also answers this, because conversations do not keep their key between sessions; start a new one from the agent menu.
+4. Start a new conversation from the agent menu, as in steps 1 and 2. It uses your key or subscription. Start later conversations the same way: **New Chat** starts one outside the report's folder. [Write a report](write-report.qmd) goes on from here.
 
-The agent sends its requests from Roihu straight to your model provider, with your key. The requests carry what the agent reads and prints, including the contents of files it opens. The models you use in notes do not apply here. [Getting a key](models.qmd).
+If the agent answers **Authentication required**, add its key or sign in as in step 3 and start a new conversation from the agent menu. A conversation from an earlier session also answers this, because conversations do not keep their key between sessions.
+
+The agent sends its requests from Roihu straight to your model provider, with your key or subscription. The requests carry what the agent reads and prints, including the contents of files it opens. The models you use in notes do not apply here. [Getting a key](models.qmd).
 
 ## The session bar {#session-bar}
 

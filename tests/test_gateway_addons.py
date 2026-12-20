@@ -225,6 +225,14 @@ def test_gemini_runs_its_registry_command(load, tmp_path, monkeypatch):
     assert "ENV GEMINI_CLI_TRUST_WORKSPACE=true" in dockerfile
 
 
+def test_antigravity_starts_on_the_accounts_own_model(load, tmp_path, monkeypatch):
+    """Antigravity's models depend on the Google account, so no model is chosen for it."""
+    sent, saved, _ = launch_engine(load, tmp_path, monkeypatch, "antigravity", {})
+    assert sent["agent_settings"]["acp_command"] == ["agy", "acp"]
+    assert sent["agent_settings"]["acp_model"] is None
+    assert saved["antigravity"]["acp_model"] is None
+
+
 def test_plugin_folders_never_go_into_the_payload(load, tmp_path, monkeypatch):
     """Plugins load as ambient plugins from ~/.agents/plugins (report_home.sh); sent with a
     conversation they would be stored with it and outlive the kill switch."""
