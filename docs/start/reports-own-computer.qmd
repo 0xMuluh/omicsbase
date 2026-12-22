@@ -3,7 +3,7 @@ title: "Reports on your own computer"
 description: "Run the Reports agent on a computer with Docker: pairing, the workspace, file storage and disconnecting."
 ---
 
-Reports can also run on your own computer, such as a laptop or a cloud server, with Docker. There it has R, Bioconductor and your choice of agent. The computer connects out to OmicsBase, so you open no ports. Files are stored on that computer; what the agent reads or prints goes to the model provider of your key, and what the workspace shows passes through OmicsBase. No CSC account is needed.
+Reports can also run on your own computer, such as a laptop or a cloud server, with Docker. There it has R, Bioconductor and your choice of agent. The computer connects out to OmicsBase, so you open no ports. Files are stored on that computer; what the agent reads or prints goes to the model provider of your key or subscription, and what the workspace shows passes through OmicsBase. No CSC account is needed.
 
 ::: {.callout-important}
 ## R and Bioconductor only
@@ -16,7 +16,7 @@ Reports on your own computer has R, Bioconductor and their packages. Command-lin
 - [ ] **Docker**: Docker Engine on Linux, Docker Desktop on a Mac or Windows. On Windows, type the commands in an Ubuntu (WSL) terminal with Docker Desktop's WSL integration turned on.
 - [ ] **Disk space**: about 6 GB to download and about 20 GB once installed.
 - [ ] **Outbound internet access** to omicsbase.utu.fi, openhands.omicsbase.utu.fi and your model provider.
-- [ ] **Your own model key** for the model the agent uses. See [Models](models.qmd).
+- [ ] **Your own model key**, or a ChatGPT, Google, GitHub Copilot or SuperGrok subscription to sign in with. [Which one for which agent](reports-roihu.qmd#agent-and-model).
 
 The software is built for Intel and AMD processors; Apple-silicon Macs and other ARM computers run it slowly through emulation. The computer must be on while you work.
 
@@ -49,7 +49,7 @@ Pairing links your computer to your OmicsBase account. You do it once.
 
    <!-- screenshot: own-computer-bar — the green "Running on <computer name>" bar above the workspace; highlight the Disconnect button -->
 
-7. Choose an agent and add your model key. [How](#agent-and-model).
+7. Choose an agent and add your key or sign in. [How](#agent-and-model).
 
 The pairing persists: after a restart the computer reconnects as soon as Docker is running, until you [disconnect](#disconnect) it.
 
@@ -73,9 +73,15 @@ If you ran a command whose code had already expired, the container says so in it
 ## Choose an agent and add your key {#agent-and-model}
 
 1. In the workspace header, open the agent menu and choose an agent under **Switch Agent Engine**.
-2. Open the agent's settings in the workspace and paste the key from your model provider.
+2. Choose **Agents** in the workspace sidebar and open the agent you chose.
+3. Under **Credentials**, paste your key into its field and choose **Save**, or sign in with your ChatGPT, Google, GitHub Copilot or SuperGrok subscription. The table in [Reports on Roihu](reports-roihu.qmd#agent-and-model) shows the key and the sign-ins for each agent, and the steps are the same.
+4. Start a new conversation from the agent menu. It uses your key or subscription.
 
-The agent sends its requests from your computer straight to your model provider, with your key. The requests carry what the agent reads and prints, including the contents of files it opens. [Getting a key](models.qmd).
+On a paired computer, your keys and sign-ins are saved on that computer and serve all the reports you open there.
+
+If an agent that has a sign-in in the table shows no **Sign in** button, or Antigravity does not start, the software on your computer is older than 20 December 2026. [Disconnect](#disconnect) and [pair](#pair) again to get the current version; your files, settings and keys are kept. OmicsBase [installed on a laptop](#local-install) gets the sign-ins with its next [update](../self-host/updating.qmd); until then, use a key.
+
+The agent sends its requests from your computer straight to your model provider, with your key or subscription. The requests carry what the agent reads and prints, including the contents of files it opens. [Getting a key](models.qmd).
 
 ## Disconnect {#disconnect}
 

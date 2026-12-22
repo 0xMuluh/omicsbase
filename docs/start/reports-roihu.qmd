@@ -88,7 +88,9 @@ The first time anyone in a project launches Reports, Roihu downloads the Reports
    - **ChatGPT, GitHub Copilot or SuperGrok**: choose **Sign in with ChatGPT**, **Sign in with GitHub Copilot** or **Sign in with SuperGrok**. Open the sign-in page it shows, sign in and enter the code shown next to the link.
    - **Google**: choose **Sign in with Google** and sign in on the page that opens. Copy the code Google shows into **Code from Google** and choose **Finish sign-in**. For Antigravity, the whole address of the page Google opens works too.
 
-   Your keys and sign-ins are saved in this report's folder on Roihu. A new report needs them again.
+   Claude Code and Pi need an [Anthropic API key](models.qmd#add-a-key); there is no sign-in button for a Claude subscription. If you have neither a key nor a subscription, choose **OpenCode**: its free models need no key.
+
+   Your keys and sign-ins are saved in this report's agent home on Roihu, apart from the report's own files. A new report needs them again.
 
 4. Start a new conversation from the agent menu, as in steps 1 and 2. It uses your key or subscription. Start later conversations the same way: **New Chat** starts one outside the report's folder. [Write a report](write-report.qmd) goes on from here.
 
@@ -219,14 +221,14 @@ Your files are stored in your CSC project's scratch folder on Roihu:
 ├── images/                 the Reports software, shared by project members
 └── users/<your-csc-username>/
     ├── projects/           your reports, one folder per report
-    ├── sessions/           each report's agent home: its conversations and history
-    ├── home/               settings and saved secrets that new reports start from
+    ├── sessions/           each report's agent home: its settings, keys, sign-ins, conversations and history
+    ├── home/               settings and keys from before each report had a session of its own
     └── logs/               what the job printed, useful when something fails
 ```
 
 Other members of the project cannot read your folder. The agent can, while your session runs. Your reports, agent settings and conversations are kept between sessions.
 
-Of Roihu's three disk areas, the agent reaches only part of one. In scratch it sees one report: `projects/<report>/` and that report's home folder in `sessions/<report>/home/`. A new report's home starts with your settings and saved secrets only, so the agent sees no other report's files, conversations or history. It cannot see the rest of the project's scratch, other members' folders or your other projects. Your own home folder (`/users/<your-csc-username>`) and the project's `/projappl` are not available to it. It can also use CSC's software under `/appl` and read the CSC datasets under `/dataset` that your account may read. Your CSC access token is not passed to the agent.
+Of Roihu's three disk areas, the agent reaches only part of one. In scratch it sees one report: `projects/<report>/` and that report's home folder in `sessions/<report>/home/`. A new report's home has nothing from your other reports, so the agent sees no other report's files, conversations, history or sign-ins. It cannot see the rest of the project's scratch, other members' folders or your other projects. Your own home folder (`/users/<your-csc-username>`) and the project's `/projappl` are not available to it. It can also use CSC's software under `/appl` and read the CSC datasets under `/dataset` that your account may read. Your CSC access token is not passed to the agent.
 
 To download or upload files without a session, use the file browser of the [Roihu web interface](https://docs.csc.fi/supercomputing/webinterface/) at [www.roihu.csc.fi](https://www.roihu.csc.fi).
 
