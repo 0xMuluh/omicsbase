@@ -24,6 +24,11 @@ PROJECT_ID = re.compile(r"^[a-f0-9]{24}$")
 # A Roihu session started for one report serves only that report; its folder is the only one
 # mounted. Empty for a session that serves every report.
 SESSION_REPORT = os.environ.get("OMICSBASE_REPORT", "")
+# An install that lends its own model access to reports gives a session the address of its model
+# proxy and the report's key for it (reports_launcher.py). The key leaves the environment here, so
+# a page this process renders does not carry it.
+MODELS_URL = os.environ.get("OMICSBASE_SESSION_MODELS_URL", "").rstrip("/")
+MODELS_KEY = os.environ.pop("OMICSBASE_SESSION_MODELS_KEY", "") if MODELS_URL else ""
 # Add-ons installed in the image: prompt blocks that replace the core's and routers (entry
 # point group omicsbase.reports); report_home.sh puts the agent plugins in ~/.agents/plugins.
 # OMICSBASE_ADDONS_DISABLED=1 turns them all off.

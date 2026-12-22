@@ -192,6 +192,8 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     security_opt: [no-new-privileges:true]
     entrypoint: ["python3", "/opt/omicsbase/reports_launcher.py"]
+    # When it stops, it first ends every session (docker compose down, an update).
+    stop_grace_period: 1m
     depends_on:
       - reports-link
     environment:
@@ -210,6 +212,8 @@ services:
       - OMICSBASE_REPORTS_SESSION_MEMORY=${OMICSBASE_REPORTS_SESSION_MEMORY:-4g}
       - OMICSBASE_REPORTS_SESSION_CPUS=${OMICSBASE_REPORTS_SESSION_CPUS:-2}
       - OMICSBASE_REPORTS_IDLE_MINUTES=${OMICSBASE_REPORTS_IDLE_MINUTES:-30}
+      # A model proxy that lends the install's own keys to reports (empty: people enter theirs).
+      - OMICSBASE_SESSION_MODELS_URL=${OMICSBASE_SESSION_MODELS_URL:-}
     volumes:
       - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       - ./data/projects:/data/projects

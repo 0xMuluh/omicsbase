@@ -36,7 +36,8 @@ def add_gateway(script: str, port: str = GATEWAY_PORT, prefixes=VM_ROUTES) -> st
     script = script.replace(anchor, f"""# ── 2b. Start the OmicsBase gateway ─────────────────────────────────────────
 log "Starting OmicsBase gateway on port {port}..."
 export PYTHONPATH="/opt/agent-canvas:${{PYTHONPATH:-}}"
-{AGENT_PYTHON} -m uvicorn gateway.app:app --host 127.0.0.1 --port {port} &
+OMICSBASE_SESSION_MODELS_KEY="${{OMICSBASE_SESSION_MODELS_KEY:-}}" \\
+  {AGENT_PYTHON} -m uvicorn gateway.app:app --host 127.0.0.1 --port {port} &
 PIDS+=($!)
 
 """ + anchor)

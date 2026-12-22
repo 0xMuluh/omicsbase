@@ -15,7 +15,8 @@ from starlette.requests import HTTPConnection
 from starlette.routing import Match
 
 from gateway.auth import get_authenticated_user, request_is_authorized
-from gateway.core import ADDONS_DISABLED, ASSETS_DIR, ROIHU, get_session_api_key, logger
+from gateway.core import ADDONS_DISABLED, ASSETS_DIR, MODELS_KEY, ROIHU, get_session_api_key, logger
+from gateway.models import LentModels
 from gateway.sessions import router as sessions_router
 from gateway.proxy import router as proxy_router
 from gateway.editor import router as editor_router
@@ -124,3 +125,7 @@ for addon in addons:
         addon.load()(app)
     except Exception:
         logger.exception(f"Reports add-on {addon.name} failed to register; continuing without it")
+
+# Last, so around everything above.
+if MODELS_KEY:
+    app.add_middleware(LentModels)

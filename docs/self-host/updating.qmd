@@ -18,7 +18,7 @@ The update:
 - **keeps** your accounts, notes and files (`data/`) and your settings (`.env`), including the version you pinned;
 - **adds** to `.env` any secret that the new version needs;
 - **replaces** the setup files `docker-compose.yml`, `librechat.yaml`, `reports-gate.Caddyfile`, `import_examples.js` and `.env.example` with fresh copies, so changes you made to them are lost;
-- **downloads** the new images and restarts OmicsBase with them.
+- **downloads** the new images and restarts OmicsBase with them, which closes the reports that are open. Their files and conversations are kept.
 
 The example notes are downloaded only if they are missing.
 
@@ -64,12 +64,11 @@ Stop OmicsBase before you copy, so the database is not written to during the cop
 ```bash
 cd ~/omicsbase
 docker compose down
-docker ps -q --filter label=org.omicsbase.session | xargs -r docker rm -f
 tar czf ~/omicsbase-backup.tgz data .env
 docker compose up -d
 ```
 
-The third line stops the Reports sessions, which `docker compose down` leaves running.
+`docker compose down` also closes the reports that are open.
 
 The backup contains your secrets and everyone's notes, so keep it private.
 

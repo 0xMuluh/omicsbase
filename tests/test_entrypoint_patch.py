@@ -82,3 +82,20 @@ def test_the_session_entrypoint_serves_the_page_on_the_session_network_only(modu
     assert script.index("umask 002") < script.index("openhands-agent-server")
     assert "report_home.sh" not in script
     assert subprocess.run(["bash", "-n"], input=script, text=True).returncode == 0
+
+
+def test_only_the_gateway_of_a_session_gets_the_reports_key(modules, monkeypatch, tmp_path):
+    patch_entrypoint, roihu_entrypoint = modules
+    python, agent_server = tmp_path / "python", tmp_path / "openhands-agent-server"
+    for program in (python, agent_server):
+        program.write_text('#!/bin/sh\necho "$2 ${OMICSBASE_SESSION_MODELS_KEY-none}" >> "$STARTED"\n')
+        program.chmod(0o755)
+    monkeypatch.setattr(patch_entrypoint, "AGENT_PYTHON", str(python))
+    script = patch_entrypoint.add_gateway(
+        patch_entrypoint.use_agent_venv(roihu_entrypoint.session(UPSTREAM)), "18002", roihu_entrypoint.GATEWAY_ROUTES)
+    services, _, _ = script.partition("# ── 3. Wait for backends to be ready")
+    started = tmp_path / "started"
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "STARTED": str(started), "AUTOMATION_PORT": "18001",
+           "OMICSBASE_SESSION_MODELS_KEY": "the-key"}
+    subprocess.run(["bash", "-c", f"{services}\nwait"], env=env, check=True)
+    assert sorted(started.read_text().splitlines()) == ["127.0.0.1 none", "uvicorn none", "uvicorn the-key"]
