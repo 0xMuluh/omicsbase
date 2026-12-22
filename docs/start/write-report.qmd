@@ -14,7 +14,7 @@ The [Tengeler2020 example report](https://omicsbase.utu.fi/r/tengeler2020-lgxcsd
 ## Before you start {#before}
 
 - [ ] A **running session**: the bar at the top of the report's **Workspace** tab says **Roihu session running** or **Running on** and your computer's name.
-- [ ] **Your key** saved for the agent you will use. [Which key goes where](reports-roihu.qmd#agent-and-model).
+- [ ] **Your key** saved for the agent you will use, or your subscription signed in. [Which one for which agent](reports-roihu.qmd#agent-and-model).
 - [ ] **Your data** in the report's folder, or a dataset the agent can load, such as one from a Bioconductor package. [Where the files are](reports-roihu.qmd#files).
 
 ## Write the plan {#plan}
@@ -76,7 +76,7 @@ If the agent asks a question, answer it in the message box. To stop it, choose t
 
 You do not need to keep the page open. The agent keeps working on Roihu, or on your own computer, when you close the tab or the browser. When you come back, open the report's **Workspace** tab: the conversation shows everything it did meanwhile. See [Leave and come back](reports-roihu.qmd#leave).
 
-Your model provider charges your key for every step. Its own website shows what you have used, for example the [Anthropic Console](https://console.anthropic.com) for an Anthropic key.
+With a key, your model provider charges you for every step; with a subscription, the steps count towards your plan's limits. The provider's website shows what you have used, for example the [Anthropic Console](https://console.anthropic.com) for an Anthropic key.
 
 ## See the report {#see}
 
@@ -107,7 +107,7 @@ When the report is ready, choose **Publish**, the share button beside the play b
 
 | What you see | What to do |
 | --- | --- |
-| **ACP error: [-32000] Authentication required** | The agent has no key. Add it under **Settings** → **Secrets** with the [exact name](reports-roihu.qmd#agent-and-model), then start a new conversation from the agent menu. |
+| **ACP error: [-32000] Authentication required** | The agent has no key or sign-in. Choose **Agents** in the workspace sidebar, open the agent and [add your key or sign in](reports-roihu.qmd#agent-and-model), then start a new conversation from the agent menu. |
 | **Authentication required** in a conversation from an earlier session | A conversation does not keep its key from one session to the next. Start a new conversation from the agent menu; the report's files are all there. |
 | The agent cannot find your plan or data, or its files are not in the report's folder | The conversation was started with **New Chat**. Start a new one from the agent menu. |
 | **This browser could not connect to your session.** | Choose **Try again**. |

@@ -42,7 +42,7 @@ The model runs at the company that provides it. In a note, that company receives
 
 Data files you upload stay on OmicsBase's servers at CSC. The model sees only what R prints about them. See [What the model sees of your files](your-data.qmd#what-the-model-sees).
 
-In Reports the agent works in your files directly, so whatever it opens, runs or prints goes to the provider of your key.
+In Reports the agent works in your files directly, so whatever it opens, runs or prints goes to the provider of your key or subscription.
 
 When a model comes through OpenRouter, OpenRouter passes each request to the company that runs the model. Each provider's terms decide how long it keeps what it receives and whether it trains on it. See [Choose a model](models.qmd).
 
@@ -88,6 +88,10 @@ Name OmicsBase and link to its code: [github.com/0xMuluh/omicsbase](https://gith
 ## Is it free? {#cost}
 
 Yes, to use at omicsbase.utu.fi. Models that OmicsBase pays for use a daily allowance of credits. If you use your own key from Anthropic, OpenAI, Google or OpenRouter, that provider charges your account. See [Credits](models.qmd#credits) and [Use your own key](models.qmd#add-a-key).
+
+## Can I use my ChatGPT, Google, GitHub Copilot or SuperGrok subscription? {#subscriptions}
+
+Yes, in Reports: sign in with it on the agent's page, and the agent runs on your plan. See [Choose an agent and add your key](reports-roihu.qmd#agent-and-model). Notes use the models in the model list or [your own key](models.qmd#add-a-key). For Claude, use an Anthropic API key in both.
 
 ## Can I use it without a University of Turku account? {#accounts}
 
