@@ -25,6 +25,7 @@ from gateway.core import (
     get_session_api_key,
 )
 from gateway.auth import TicketRequest, verify_ticket, get_authenticated_user, set_user_token
+from gateway.models import ensure_lent_profile, lent_secrets
 
 # Profile built from LLM_MODEL / LLM_BASE_URL / LLM_API_KEY and activated for Reports.
 DEFAULT_PROFILE = "omicsbase-default"
@@ -384,8 +385,11 @@ async def session(
         raise HTTPException(status_code=401, detail="Ticket required")
     claims = verify_ticket(ticket)
 
-    # Ensure Agent Server has LLM credentials configured (on Roihu users bring their own)
-    if not ROIHU:
+    # Ensure Agent Server has LLM credentials configured (on Roihu users bring their own, and a
+    # server install can lend its model access to its sessions)
+    if ROIHU:
+        await ensure_lent_profile()
+    else:
         await ensure_llm_settings()
 
     user_id = str(claims.get("sub"))
@@ -534,7 +538,11 @@ async def create_conversation(
 
     async with httpx.AsyncClient(timeout=60.0) as client:
         try:
-            settings_resp = await client.get(f"{AGENT_SERVER_URL}/api/settings", headers=headers)
+            # The model's key and the MCP servers' credentials come encrypted, and the agent
+            # server decrypts them again (secrets_encrypted below); without this they are masked.
+            settings_resp = await client.get(
+                f"{AGENT_SERVER_URL}/api/settings", headers={**headers, "X-Expose-Secrets": "encrypted"}
+            )
             settings_resp.raise_for_status()
             settings = settings_resp.json()
             agent_settings = settings.get("agent_settings", {})
@@ -560,6 +568,7 @@ async def create_conversation(
                     value = next((os.environ[n] for n in env_names if os.environ.get(n)), None)
                     if value and secret_name not in secrets:
                         secrets[secret_name] = {"kind": "StaticSecret", "value": value}
+                secrets.update(lent_secrets(provider, secrets))
                 profile_name = await _acp_profile_name(client, headers, provider.key)
                 await _activate_agent_profile(client, headers, profile_name, {
                     "agent_kind": "acp",
@@ -576,6 +585,7 @@ async def create_conversation(
                     llm_settings["model"] = os.environ["LLM_MODEL"]
                 if os.environ.get("LLM_BASE_URL"):
                     llm_settings["base_url"] = os.environ["LLM_BASE_URL"]
+                    llm_settings.pop("api_key", None)  # the person's own is not for this address
                 if os.environ.get("LLM_API_KEY"):
                     llm_settings["api_key"] = os.environ["LLM_API_KEY"]
                 agent_settings["llm"] = llm_settings
@@ -592,6 +602,7 @@ async def create_conversation(
                     "working_dir": str(project_dir),
                 },
                 "agent_settings": agent_settings,
+                "secrets_encrypted": True,
                 "user_id": str(user_id),
                 "agent_launch_additions": {
                     "system_message_suffix_append": system_instructions,

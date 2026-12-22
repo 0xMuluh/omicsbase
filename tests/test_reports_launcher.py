@@ -3,6 +3,7 @@ with Docker and the router faked. The install test in reports-image.yml runs it 
 import importlib.util
 import json
 import os
+import sys
 import threading
 import time
 import urllib.error
@@ -21,8 +22,13 @@ REPORT, SECOND = "c" * 24, "d" * 24
 class FakeDocker:
     def __init__(self):
         self.containers = {}
+        self.created = {}  # container -> the request that made it, also once it is gone
         self.networks = {}
+        self.made = {}  # network -> the request that made it
+        self.aliases = {}  # (network, container) -> its names there
+        self.stopped = set()  # services that are not running
         self.memory = 16 << 30
+        self.version = "28.0.0"
 
     def __call__(self, method, path, body=None, ok=(200, 201, 204, 304), timeout=60):
         url = urlsplit(path)
@@ -31,6 +37,7 @@ class FakeDocker:
             name = parse_qs(url.query)["name"][0]
             self.containers[name] = {"Names": ["/" + name], "Labels": body["Labels"], "State": "created",
                                      "Created": time.time(), "body": body}
+            self.created[name] = body
             return {"Id": name}
         if method == "POST" and parts[0] == "containers" and parts[2] == "start":
             self.containers[parts[1]]["State"] = "running"
@@ -42,27 +49,40 @@ class FakeDocker:
             return None
         if method == "GET" and url.path == "/info":
             return {"MemTotal": self.memory}
+        if method == "GET" and url.path == "/version":
+            return {"Version": self.version}
         if method == "GET" and url.path == "/containers/json":
-            return list(self.containers.values())
+            asked = parse_qs(url.query)
+            if "network" in (filters := json.loads(asked["filters"][0])):  # stopped ones only with all=1
+                members = self.networks.get(filters["network"][0], ())
+                return [{"Id": c} for c in members if c not in self.stopped or asked.get("all") == ["1"]]
+            return [c for c in self.containers.values() if self.has_labels(c["Labels"], filters["label"])]
         if method == "POST" and url.path == "/networks/create":
             self.networks[body["Name"]] = set()
+            self.made[body["Name"]] = body
             return {"Id": body["Name"]}
         if method == "POST" and parts[0] == "networks" and parts[2] == "connect":
             self.networks[parts[1]].add(body["Container"])
+            self.aliases[parts[1], body["Container"]] = body.get("EndpointConfig", {}).get("Aliases")
             return None
         if method == "POST" and parts[0] == "networks" and parts[2] == "disconnect":
             self.networks[parts[1]].discard(body["Container"])
             return None
         if method == "GET" and url.path == "/networks":
-            return [{"Name": n} for n in self.networks]
-        if method == "GET" and parts[0] == "networks":
-            found = self.networks.get(parts[1])
-            return {"message": "not found"} if found is None else {"Containers": {c: {} for c in found}}
+            asked = json.loads(parse_qs(url.query)["filters"][0])["label"]
+            return [{"Name": n, "Internal": self.made[n].get("Internal", False)} for n in self.networks
+                    if self.has_labels(self.made[n]["Labels"], asked)]
         if method == "DELETE" and parts[0] == "networks":
             assert not self.networks.get(parts[1]), "Docker refuses to remove a network still in use"
             self.networks.pop(parts[1], None)
             return None
         raise AssertionError(f"unexpected {method} {path}")
+
+    @staticmethod
+    def has_labels(labels, asked):
+        """Docker's label filter: every label asked for, each with its value if one is given."""
+        return all(labels.get(name) == value if equals else name in labels
+                   for name, equals, value in (label.partition("=") for label in asked))
 
     def session(self, name):
         return self.containers[name]["body"]
@@ -228,6 +248,14 @@ def test_stop_removes_container_network_and_route_of_that_user_only(world):
     assert docker.containers == {} and docker.networks == {} and router.routes == {}
 
 
+def test_a_router_that_is_down_is_taken_off_the_network_of_a_session_that_ends(world):
+    launcher, template, docker, router, _ = world
+    route = launcher.start(template, USER, REPORT)["route"]
+    docker.stopped.add("router")
+    launcher.stop(route, USER)
+    assert docker.networks == {}
+
+
 def test_tidy_stops_idle_sessions_but_not_working_ones(world):
     launcher, template, docker, router, _ = world
     idle = launcher.start(template, USER, REPORT)["route"]
@@ -242,12 +270,35 @@ def test_tidy_removes_routes_of_ended_sessions_and_sessions_without_route(world)
     launcher, template, docker, router, _ = world
     ended = launcher.start(template, USER, REPORT)["route"]
     docker.containers[router.routes[ended]["host"]]["State"] = "exited"
-    docker.containers["omicsbase-session-ffffffffffffffff"] = {
-        "Names": ["/omicsbase-session-ffffffffffffffff"], "Labels": {launcher.LABEL: "x"},
-        "State": "running", "Created": time.time() - 600, "body": {}}
-    docker.networks["omicsbase-session-eeeeeeeeeeeeeeee"] = {"router"}
+    labels = {launcher.LABEL: "x", launcher.PROJECT_LABEL: "omicsbase"}
+    docker("POST", "/containers/create?name=omicsbase-session-ffffffffffffffff", {"Labels": labels})
+    docker("POST", "/networks/create", {"Name": "omicsbase-session-eeeeeeeeeeeeeeee", "Labels": labels})
+    docker.networks["omicsbase-session-eeeeeeeeeeeeeeee"].add("router")
     launcher.tidy(template)
     assert router.routes == {} and docker.containers == {} and docker.networks == {}
+
+
+def test_the_sessions_of_another_install_on_the_same_docker_are_left_alone(world, monkeypatch):
+    launcher, template, docker, router, _ = world
+    launcher.start(template, USER, REPORT)
+    [name] = docker.containers
+    assert f"{name}-prep" in docker.created
+    assert all(body["Labels"][launcher.PROJECT_LABEL] == "omicsbase" for body in docker.created.values())
+    template.project = "staging"
+    monkeypatch.setattr(launcher, "router", FakeRouter())
+    launcher.tidy(template)
+    launcher.stop_all(template)
+    assert set(docker.containers) == set(docker.networks) == {name}
+
+
+def test_tidy_ends_a_session_of_a_release_that_did_not_name_the_install(world):
+    launcher, template, docker, router, _ = world
+    launcher.start(template, USER, REPORT)
+    [name] = docker.containers
+    for made in (docker.containers[name], docker.made[name]):
+        del made["Labels"][launcher.PROJECT_LABEL]
+    launcher.tidy(template)
+    assert docker.containers == docker.networks == router.routes == {}
 
 
 def test_tidy_follows_the_router_to_its_new_address(world):
@@ -415,3 +466,119 @@ def test_a_router_that_is_not_listening_yet_is_waited_for_and_then_asked_once(mo
     monkeypatch.setattr(launcher, "ROUTER_WAIT", 0)
     with pytest.raises(ConnectionRefusedError):
         launcher.router("GET", "/containers")
+
+
+def _with_proxy(launcher, template, docker, monkeypatch, container="proxy"):
+    monkeypatch.setattr(launcher, "INTERNAL", True)
+    monkeypatch.setattr(launcher, "SERVICES", ["egress"])
+    template.service_container = lambda service: {"Id": container, "NetworkSettings": {"Networks": {
+        n: {} for n, members in docker.networks.items() if container in members}}}
+
+
+def test_a_session_network_can_be_sealed_with_a_service_as_the_only_way_out(world, monkeypatch):
+    launcher, template, docker, router, sessions = world
+    _with_proxy(launcher, template, docker, monkeypatch)
+    launcher.start(template, USER, REPORT)
+    [name] = docker.networks
+    assert docker.made[name]["Internal"] is True and docker.made[name]["EnableIPv6"] is False
+    assert docker.made[name]["Options"] == {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"}
+    assert docker.networks[name] == {"router", "proxy"} and docker.aliases[name, "proxy"] == ["egress"]
+    # The proxy was recreated: tidying puts the new one on the network of each open session.
+    docker.networks[name].discard("proxy")
+    _with_proxy(launcher, template, docker, monkeypatch, "proxy2")
+    launcher.tidy(template)
+    assert docker.networks[name] == {"router", "proxy2"} and docker.aliases[name, "proxy2"] == ["egress"]
+
+
+def test_tidy_ends_a_session_whose_network_is_open_once_networks_are_sealed(world, monkeypatch):
+    launcher, template, docker, router, sessions = world
+    launcher.start(template, USER, REPORT)
+    [before] = docker.containers
+    _with_proxy(launcher, template, docker, monkeypatch)
+    launcher.start(template, OTHER, REPORT)
+    [sealed] = docker.containers.keys() - {before}
+    launcher.tidy(template)
+    assert set(docker.containers) == set(docker.networks) == {sealed} and len(router.routes) == 1
+
+
+def test_sealed_networks_need_a_docker_that_can_make_them(world, monkeypatch):
+    launcher, template, docker, router, sessions = world
+    monkeypatch.setattr(launcher, "Template", lambda: sys.exit("starting"))
+    docker.version = "27.5.1"
+    with pytest.raises(SystemExit, match="starting"):
+        launcher.main()
+    monkeypatch.setattr(launcher, "INTERNAL", True)
+    with pytest.raises(SystemExit, match="OMICSBASE_SESSION_INTERNAL needs Docker Engine 28.*27.5.1"):
+        launcher.main()
+    docker.version = "28.0.0"
+    with pytest.raises(SystemExit, match="starting"):
+        launcher.main()
+
+
+def test_no_session_starts_without_its_service(world, monkeypatch):
+    launcher, template, docker, router, sessions = world
+    monkeypatch.setattr(launcher, "SERVICES", ["egress"])
+
+    def missing(service):
+        raise launcher.Refused(503, f"the {service} service is not running")
+    template.service_container = missing
+    with pytest.raises(launcher.Refused):
+        launcher.start(template, USER, REPORT)
+    assert not docker.containers and not docker.networks and not router.routes
+
+
+def test_stopping_the_launcher_ends_every_session_and_what_a_start_left(world):
+    launcher, template, docker, router, sessions = world
+    launcher.start(template, USER, REPORT)
+    launcher.start(template, OTHER, REPORT)
+    prep = next(iter(docker.networks)) + "-prep"
+    labels = {launcher.LABEL: "prep", launcher.PROJECT_LABEL: "omicsbase"}
+    docker("POST", f"/containers/create?name={prep}", {"Labels": labels})
+    launcher.tidy(template)
+    assert prep in docker.containers  # its session has a route: the start is under way
+    launcher.stop_all(template)
+    assert not docker.containers and not docker.networks
+    launcher.tidy(template)
+    assert not router.routes
+
+
+def _environments(docker):
+    """The environment of the session's container, and of the one that prepares its home."""
+    env = {name.endswith("-prep"): dict(e.split("=", 1) for e in body["Env"]) for name, body in docker.created.items()}
+    return env[False], env[True]
+
+
+def test_a_session_gets_the_address_of_the_installs_models_and_the_key_of_its_report(world, monkeypatch):
+    launcher, template, docker, router, sessions = world
+    monkeypatch.setattr(launcher, "MODELS_URL", "http://reports-models:18098")
+    launcher.start(template, USER, REPORT)
+    session, prep = _environments(docker)
+    assert session["OMICSBASE_SESSION_MODELS_URL"] == "http://reports-models:18098"
+    # What reportKey (librechat/budgets/reports.js in OmicsBase Enterprise) makes of the same ids
+    # with the same secret: the two have to agree.
+    assert launcher.SECRET == "s" * 32
+    assert session["OMICSBASE_SESSION_MODELS_KEY"] == (
+        "aaaaaaaaaaaaaaaaaaaaaaaa.cccccccccccccccccccccccc."
+        "3887d707f4e771a6e1b7770d973d20770896e268d4947e0fb8caf58e998e82c4")
+    assert not any("MODELS" in name for name in prep)
+
+
+def test_an_install_that_lends_its_models_passes_no_providers_variable_on(world, monkeypatch):
+    launcher, template, docker, router, sessions = world
+    names = ["ANTHROPIC_API_KEY", "OPENAI_BASE_URL", "GEMINI_API_KEY", "GOOGLE_API_KEY", "LLM_MODEL"]
+    for name in names:
+        monkeypatch.setenv(name, "x")
+    monkeypatch.setattr(launcher, "PASS_ENV", ["ORGANISATION", *names])
+    monkeypatch.setattr(launcher, "MODELS_URL", "http://reports-models:18098")
+    launcher.start(template, USER, REPORT)
+    for env in _environments(docker):
+        assert env["ORGANISATION"] == "Lab" and not set(names) & set(env)
+
+
+def test_without_models_to_lend_a_session_gets_no_word_of_them(world, monkeypatch):
+    launcher, template, docker, router, sessions = world
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(launcher, "PASS_ENV", ["ANTHROPIC_API_KEY"])
+    launcher.start(template, USER, REPORT)
+    for env in _environments(docker):
+        assert env["ANTHROPIC_API_KEY"] == "x" and not any("MODELS" in name for name in env)

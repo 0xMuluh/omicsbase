@@ -50,10 +50,12 @@ def session(script: str) -> str:
     """A container session of a server install (reports_launcher.py): as on Roihu, but the page
     server listens on every address of the container, whose network only the router shares,
     and files stay writable for the app and the engine in the same group, as in the local
-    install. The agent server, automation and gateway stay on 127.0.0.1."""
+    install. The agent server, automation and gateway stay on 127.0.0.1. Of the services only the
+    gateway gets the report's key for the install's model proxy (add_gateway hands it on)."""
     script = adapt(script).replace('STATIC_SERVER_BIND_HOST="127.0.0.1"\n', 'STATIC_SERVER_BIND_HOST="0.0.0.0"\n')
     return _insert_after(script, "log() { printf '[agent-canvas] %s\\n' \"$*\"; }\n",
-                         "# OmicsBase: report files stay writable for the app and the engine, in the same group.\numask 002\n")
+                         "# OmicsBase: report files stay writable for the app and the engine, in the same group.\numask 002\n"
+                         "export -n OMICSBASE_SESSION_MODELS_KEY\n")
 
 
 if __name__ == "__main__":

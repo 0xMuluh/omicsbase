@@ -205,6 +205,8 @@ A session uses about 1.2 GB of memory at rest and more while its agent runs code
 
 Reports settings, such as the model's key, are kept per report: a person enters them again in each new report. Several reports can be open in tabs of one browser, each with its own session.
 
+An install can lend its own model access to reports: set `OMICSBASE_SESSION_MODELS_URL` to the address of a model proxy that holds the keys. OmicsBase does not include such a proxy. Default OpenHands then works in a new report without a key, and so does each of Claude Code, Codex and Gemini CLI if the proxy has a key for its provider. A person who adds a key, signs in or activates an LLM profile of their own uses that from their next conversation.
+
 **Use my own computer** on the Reports page gives a person a Reports session on their own computer, but here the server opens the connection to that computer, so it works only for computers the server can reach, such as machines on the same network. See [Architecture](../develop/architecture.qmd).
 
 ## Install-time settings {#install-time}

@@ -13,8 +13,9 @@
 # open link, three reports of one user open in three tabs of one browser (one cookie jar, each
 # tab reaching its own container), that nothing answers without a route (a launch ticket
 # included), the caps, a stop that leaves the other tabs working and a restart,
-# "Use my own computer" and the idle stop. Start times go to the job summary, and
-# memory at rest too when MEASURE_MEMORY is set (reports-image.yml, run by hand).
+# "Use my own computer", a stopped launcher, the idle stop, and a sealed session with an
+# install's model proxy. Start times go to the job summary, and memory at rest too when
+# MEASURE_MEMORY is set (reports-image.yml, run by hand).
 set -uo pipefail
 image=$1 machine_image=$2
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -77,10 +78,13 @@ call() { compose exec -T reports-link curl -sS -H "Authorization: Bearer $1" -H 
 admin() { call "$secret" "http://reports-link:18096$1" "${@:2}"; }
 launcher() { call "$launcher_secret" "http://reports-launcher:18097$1" "${@:2}"; }
 code() { "$@" -o /dev/null -w '%{http_code}'; }
-for _ in $(seq 90); do
-  [ "$(code launcher /sessions -X DELETE 2>/dev/null)" = 404 ] && break
-  sleep 1
-done
+launcher_ready() {
+  for _ in $(seq 90); do
+    [ "$(code launcher /sessions -X DELETE 2>/dev/null)" = 404 ] && break
+    sleep 1
+  done
+}
+launcher_ready
 
 # A session from the launcher; prints "<route> <container> <seconds until its page answers>".
 start() {
@@ -314,21 +318,74 @@ rA1ip=$(net_ip sessions-reports-link-1 "$hA1")
 check "own computer: A1's session cannot reach any tunnel of the router" \
   "docker exec $hA1 bash -c 'for p in \$(seq 18100 18109); do ! curl -s -m 2 -o /dev/null http://$rA1ip:\$p/ || exit 1; done'"
 
-# The idle stop: the launcher again, with one idle minute; nobody uses the sessions now.
+# When the launcher stops (an update, docker compose down) it ends every session first.
+no_sessions() {
+  [ -z "$(docker ps -aq --filter label=org.omicsbase.session)" ] &&
+    [ -z "$(docker network ls -q --filter label=org.omicsbase.session)" ]
+}
+compose stop reports-launcher >/dev/null 2>&1
+check "launcher: when it stops, every session ends with its network" no_sessions
+
+# The idle stop: the launcher again, with one idle minute, and a session nobody uses.
 echo OMICSBASE_REPORTS_IDLE_MINUTES=1 >> .env
 compose up -d reports-launcher >/dev/null 2>&1
+launcher_ready
+read -r rA1 hA1 _ < <(start $A $A1) || die "A1 did not start again"
 gone=false
 for _ in $(seq 48); do
-  if [ -z "$(docker ps -aq --filter label=org.omicsbase.session)" ] &&
-     [ -z "$(docker network ls -q --filter label=org.omicsbase.session)" ]; then
-    gone=true
-    break
-  fi
+  no_sessions && gone=true && break
   sleep 5
 done
 check "launcher: idle sessions stop, with their networks and routes" \
   '[ "$gone" = true ] && [ "$(admin /containers | jq ".routes | length")" = 0 ]'
 check "own computer: the linked machine stays" '[ "$(admin "/routes/$rC?user=$C" | jq -r .connected)" = true ]'
+
+# Sealed sessions: no way out but the named service, here a stand-in for an install's model
+# proxy that answers one file.
+cat > docker-compose.override.yml <<EOF
+services:
+  models:
+    image: ghcr.io/0xmuluh/omicsbase-reports:sessions-test
+    entrypoint: [sh, -c, "mkdir -p /tmp/w/anthropic/v1 && echo lent > /tmp/w/anthropic/v1/models && cd /tmp/w && exec python3 -m http.server 8900"]
+  reports-launcher:
+    environment:
+      OMICSBASE_REPORTS_IDLE_MINUTES: "30"
+      OMICSBASE_SESSION_INTERNAL: "1"
+      OMICSBASE_SESSION_SERVICES: models
+      OMICSBASE_SESSION_MODELS_URL: http://models:8900
+EOF
+compose up -d models reports-launcher >/dev/null 2>&1
+launcher_ready
+read -r rA1 hA1 _ < <(start $A $A1) || die "the sealed A1 did not start"
+inside() { docker exec "$hA1" bash -c "$1"; }
+check "sealed: the session's network is internal, without IPv6 and without an address on the server" \
+  '[ "$(docker network inspect -f "{{.Internal}} {{.EnableIPv6}} {{index .Options \"com.docker.network.bridge.gateway_mode_ipv4\"}}" "$hA1")" = "true false isolated" ] &&
+   [ -z "$(ip -4 -o addr show "br-$(docker network inspect -f "{{.Id}}" "$hA1" | cut -c1-12)")" ]'
+check "sealed: the session has no route out" 'inside "! grep -qP \"^\S+\t00000000\t\" /proc/net/route"'
+check "sealed: the internet is out of reach, by name and by address" \
+  'inside "! curl -s -m 5 -o /dev/null https://pypi.org/simple/ && ! curl -s -m 5 -o /dev/null http://1.1.1.1/"'
+check "sealed: the app's services are out of reach" \
+  'inside "for t in $(net_ip sessions-reports-launcher-1 sessions_default):18097 $(net_ip sessions-reports-link-1 sessions_default):18095; do ! curl -s -m 3 -o /dev/null http://\$t/ || exit 1; done"'
+check "sealed: the named service answers" 'inside "curl -fsS -m 5 http://models:8900/anthropic/v1/models" | grep -qx lent'
+mac() { openssl dgst -sha256 -hmac "$1" -r | cut -d' ' -f1; }
+own_key="$A.$A1.$(printf 'reports-models:%s.%s' $A $A1 | mac "$launcher_secret")"
+key="$A.$A1.$(printf agents | mac "$own_key")"
+models='http://127.0.0.1:${OMICSBASE_GATEWAY_PORT}/models/anthropic/v1/models'
+check "models: the key agents get reaches the install's model proxy" \
+  'inside "curl -fsS -m 10 -H \"x-api-key: $key\" $models" | grep -qx lent'
+refused() { [ "$(inside "curl -sS -m 10 -o /dev/null -w \"%{http_code}\" -H \"x-api-key: $1\" $models")" = 401 ]; }
+check "models: any other key is refused in the session, the report's own for the install too" \
+  'refused sk-someone && refused "$own_key"'
+check "models: the agent server does not have the report's key for the install" \
+  'inside "for p in /proc/[0-9]*; do grep -qaz \"^1800[0]\$\" \$p/cmdline || continue; found=1; ! grep -qa SESSION_MODELS_KEY \$p/environ || exit 1; done; [ -n \"\$found\" ]"'
+# Docker does not start a container again while a network it was on is gone.
+docker kill sessions-models-1 >/dev/null
+launcher "/sessions/$rA1?user=$A" -X DELETE >/dev/null
+check "sealed: a service that was down while the session ended starts again" \
+  '! docker network inspect "$hA1" && docker start sessions-models-1'
+read -r rA1 hA1 _ < <(start $A $A1) || die "the sealed A1 did not start again"
+compose down >/dev/null 2>&1
+check "sealed: docker compose down ends the session and leaves no network" no_sessions
 
 {
   echo "### Reports sessions, one container per report"
