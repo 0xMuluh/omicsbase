@@ -79,7 +79,7 @@ If you ran a command whose code had already expired, the container says so in it
 
 On a paired computer, your keys and sign-ins are saved on that computer and serve all the reports you open there.
 
-If an agent that has a sign-in in the table shows no **Sign in** button, or Antigravity does not start, the software on your computer is older than 20 December 2026. [Disconnect](#disconnect) and [pair](#pair) again to get the current version; your files, settings and keys are kept. OmicsBase [installed on a laptop](#local-install) gets the sign-ins with its next [update](../self-host/updating.qmd); until then, use a key.
+If an agent that has a sign-in in the table shows no **Sign in** button, or Antigravity does not start, the software on your computer is older than 20 December 2026. [Disconnect](#disconnect) and [pair](#pair) again to get the current version; your files, settings and keys are kept.
 
 The agent sends its requests from your computer straight to your model provider, with your key or subscription. The requests carry what the agent reads and prints, including the contents of files it opens. [Getting a key](models.qmd).
 
