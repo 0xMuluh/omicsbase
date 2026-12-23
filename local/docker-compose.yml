@@ -97,6 +97,10 @@ services:
     restart: unless-stopped
     user: "${UID:-1000}:${GID:-1000}"
     command: mongod --bind_ip_all
+    # MongoDB keeps a file open for every collection and index, over 1000 of them here. Docker
+    # often allows 1024, and MongoDB stops when it reaches the limit.
+    ulimits:
+      nofile: 64000
     # A database user from the start; enable-mongo-auth.sh adds it to an older install.
     environment:
       - MONGO_INITDB_ROOT_USERNAME=omicsbase
