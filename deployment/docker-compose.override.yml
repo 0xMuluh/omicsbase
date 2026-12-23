@@ -80,6 +80,12 @@ services:
       - engine-cache:/app/cache
     command: ["python3", "-m", "engine.server"]
 
+  mongodb:
+    # A file stays open for every collection and index, over 1000 of them here. Docker often
+    # allows 1024, and MongoDB stops when it reaches the limit.
+    ulimits:
+      nofile: 64000
+
   admin-panel:
     ports: !override
       - "127.0.0.1:3000:3000"
