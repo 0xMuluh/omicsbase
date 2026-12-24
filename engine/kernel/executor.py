@@ -1,9 +1,8 @@
 import logging
 import os
-import json
 import uuid
 import pandas as pd
-from typing import Callable, Dict, Any, List, Optional
+from typing import Callable, Dict, Any, Optional
 
 from engine.kernel.note_kernel import (
     ensure_kernel,
@@ -16,6 +15,7 @@ from engine.kernel.note_kernel import (
     EVENTS_FILE_NAME,
 )
 
+from engine.kernel import note_folder
 from engine.kernel.cell_files import cell_files, snapshot
 from engine.knowledge import book_refs
 from engine.knowledge.search import DEFAULT_DB_PATH as KNOWLEDGE_DB_PATH
@@ -35,18 +35,20 @@ def _size_label(n: int) -> str:
     return f"{n} bytes"
 
 
-def read_console(path: str, max_chars: int = OUTPUT_MAX_CHARS) -> str:
+def read_console(note_dir: str, run_dir: str, max_chars: int = OUTPUT_MAX_CHARS) -> str:
     """The cell's console text, or its start and end with a note of what was left out."""
-    if not os.path.exists(path):
+    try:
+        f = note_folder.open_file(note_dir, f"{run_dir}/{CONSOLE_FILE_NAME}")
+    except OSError:
         return ""
-    size = os.path.getsize(path)
-    with open(path, "rb") as f:
+    with f:
+        size = os.fstat(f.fileno()).st_size
         if size <= max_chars:
-            return f.read().decode("utf-8", errors="replace")
+            return f.read(max_chars).decode("utf-8", errors="replace")
         tail_chars = min(OUTPUT_TAIL_CHARS, max_chars)
         head = f.read(max_chars - tail_chars).decode("utf-8", errors="ignore")
         f.seek(size - tail_chars)
-        tail = f.read().decode("utf-8", errors="ignore")
+        tail = f.read(tail_chars).decode("utf-8", errors="ignore")
     omitted = size - (max_chars - tail_chars) - tail_chars
     return (
         f"{head}\n\n[... {_size_label(omitted)} of output omitted. Print a summary, "
@@ -71,12 +73,9 @@ def execute_note_cell(
     timeout_seconds counts from when R begins to run the cell, not from the call.
     """
     thread_dir = os.path.join(projects_dir, thread_id)
-    os.makedirs(thread_dir, exist_ok=True)
-
     cell_id = uuid.uuid4().hex[:8]
-    run_dir_rel = os.path.join("runs", f"cell_{cell_id}")
-    run_dir_full = os.path.join(thread_dir, run_dir_rel)
-    os.makedirs(run_dir_full, exist_ok=True)
+    run_dir_rel = f"runs/cell_{cell_id}"
+    note_folder.make_folder(thread_dir, run_dir_rel)
     if on_status:
         on_status(run_dir=run_dir_rel, cell_id=cell_id)
 
@@ -146,42 +145,23 @@ def execute_note_cell(
             "run_dir": run_dir_rel,
         }
 
-    stdout = read_console(os.path.join(run_dir_full, CONSOLE_FILE_NAME))
+    stdout = read_console(thread_dir, run_dir_rel)
+    events = note_folder.read_json_lines(thread_dir, f"{run_dir_rel}/{EVENTS_FILE_NAME}")
+    run_url = f"{base_url}/projects/{thread_id}/{run_dir_rel}"
 
-    events_path = os.path.join(run_dir_full, EVENTS_FILE_NAME)
-    events: List[Dict[str, Any]] = []
-    if os.path.exists(events_path):
-        with open(events_path, "r", errors="ignore") as f:
-            for line in f:
-                line = line.strip()
-                if line:
-                    try:
-                        events.append(json.loads(line))
-                    except Exception:
-                        pass
-
-    plots_dir = os.path.join(run_dir_full, "plots")
-    plot_urls = []
-    if os.path.exists(plots_dir):
-        for p in sorted(os.listdir(plots_dir)):
-            if p.endswith(".png") and os.path.getsize(os.path.join(plots_dir, p)) > 100:
-                url = f"{base_url}/projects/{thread_id}/{run_dir_rel}/plots/{p}"
-                plot_urls.append(url)
+    plot_urls = [
+        f"{run_url}/plots/{p}"
+        for p, found in sorted(note_folder.files(thread_dir, f"{run_dir_rel}/plots").items())
+        if p.endswith(".png") and found.st_size > 100
+    ]
 
     # Interactive outputs: one self-contained HTML page each, shown under the cell in a frame
     # that may run its scripts and reach nothing else.
-    widgets_dir = os.path.join(run_dir_full, "widgets")
-    widgets = []
-    if os.path.exists(widgets_dir):
-        for w in sorted(os.listdir(widgets_dir)):
-            if w.endswith(".html"):
-                widgets.append(
-                    {
-                        "file": w,
-                        "bytes": os.path.getsize(os.path.join(widgets_dir, w)),
-                        "url": f"{base_url}/projects/{thread_id}/{run_dir_rel}/widgets/{w}",
-                    }
-                )
+    widgets = [
+        {"file": w, "bytes": found.st_size, "url": f"{run_url}/widgets/{w}"}
+        for w, found in sorted(note_folder.files(thread_dir, f"{run_dir_rel}/widgets").items())
+        if w.endswith(".html")
+    ]
 
     # Table sizes as R reported them, so a preview never reads a whole table.
     table_sizes = {
@@ -189,37 +169,35 @@ def execute_note_cell(
         for event in events
         if event.get("type") == "table"
     }
-    tables_dir = os.path.join(run_dir_full, "tables")
     table_previews = []
-    if os.path.exists(tables_dir):
-        for t in sorted(os.listdir(tables_dir)):
-            if t.endswith(".csv"):
-                t_path = os.path.join(tables_dir, t)
-                try:
-                    df = pd.read_csv(t_path, nrows=10)
+    for t in sorted(note_folder.files(thread_dir, f"{run_dir_rel}/tables")):
+        if t.endswith(".csv"):
+            try:
+                with note_folder.open_file(thread_dir, f"{run_dir_rel}/tables/{t}") as f:
                     n_rows, n_cols = table_sizes.get(t, (None, None))
                     if n_rows is None:
-                        with open(t_path, "rb") as f:
-                            n_rows = max(0, sum(1 for _ in f) - 1)
-                    cols = [str(c) for c in df.columns]
-                    header = "| " + " | ".join(cols) + " |"
-                    sep = "| " + " | ".join(["---"] * len(cols)) + " |"
-                    rows = [
-                        "| " + " | ".join(str(val) for val in r) + " |"
-                        for _, r in df.iterrows()
-                    ]
-                    table_md = "\n".join([header, sep] + rows)
-                    table_previews.append(
-                        {
-                            "file": t,
-                            "rows": int(n_rows),
-                            "cols": int(n_cols if n_cols is not None else len(df.columns)),
-                            "markdown": table_md,
-                            "url": f"{base_url}/projects/{thread_id}/{run_dir_rel}/tables/{t}",
-                        }
-                    )
-                except Exception as ex:
-                    logger.warning("Failed to render table %s: %s", t, ex)
+                        n_rows = max(0, sum(1 for _ in f) - 1)
+                        f.seek(0)
+                    df = pd.read_csv(f, nrows=10)
+                cols = [str(c) for c in df.columns]
+                header = "| " + " | ".join(cols) + " |"
+                sep = "| " + " | ".join(["---"] * len(cols)) + " |"
+                rows = [
+                    "| " + " | ".join(str(val) for val in r) + " |"
+                    for _, r in df.iterrows()
+                ]
+                table_md = "\n".join([header, sep] + rows)
+                table_previews.append(
+                    {
+                        "file": t,
+                        "rows": int(n_rows),
+                        "cols": int(n_cols if n_cols is not None else len(df.columns)),
+                        "markdown": table_md,
+                        "url": f"{run_url}/tables/{t}",
+                    }
+                )
+            except Exception as ex:
+                logger.warning("Failed to render table %s: %s", t, ex)
 
     md_parts = []
     if stdout.strip():
@@ -265,7 +243,7 @@ def execute_note_cell(
     # Book badge: only for a cell that ran without error and called analysis functions.
     if not errors:
         try:
-            refs = book_refs.book_refs_for_run(run_dir_full, thread_dir, KNOWLEDGE_DB_PATH)
+            refs = book_refs.book_refs_for_run(thread_dir, run_dir_rel, KNOWLEDGE_DB_PATH)
             if refs:
                 result["book_refs"] = refs
         except Exception as ex:

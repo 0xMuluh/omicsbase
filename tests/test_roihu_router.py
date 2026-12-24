@@ -377,8 +377,8 @@ def test_each_tab_reaches_its_own_route(router, monkeypatch):
     port = {j: r["port"] for j, r in router._load(router.ROUTES, {}).items()}
 
     def to(uri, **headers):
-        r = router.choose(jar, uri, headers.get("authorization", ""), headers.get("referer", ""))
-        return r and [j for j, p in port.items() if p == r["port"]][0]
+        found = router.choose(jar, uri, headers.get("authorization", ""), headers.get("referer", ""))
+        return found and [j for j, p in port.items() if p == found[0]["port"]][0]
 
     # The Reports page names its route; opening B did not take over A's tab.
     assert to(f"/r/{a}/api/conversations?limit=20") == a and to(f"/r/{b}/sockets/events/x") == b
@@ -403,7 +403,7 @@ def test_each_tab_reaches_its_own_route(router, monkeypatch):
 
 def test_one_route_works_as_before_and_an_ended_one_falls_away(router, monkeypatch):
     a, b, _, ta, _, jar = two_tabs(router, monkeypatch)
-    route = lambda cookie, uri: router.choose(cookie, uri)
+    route = lambda cookie, uri: (router.choose(cookie, uri) or [None])[0]
     # A browser with one route, also with the cookie from before: everything goes there.
     assert route(f"roihu_route={ta}", "/api/conversations/count")["meta"]["report"] == RA
     assert route(f"__Host-roihu_route_{a}={ta}", f"/api/omicsbase/report/{RB}/status")["meta"]["report"] == RA
@@ -462,8 +462,8 @@ def test_a_cookie_without_the_host_prefix_opens_no_route(router, monkeypatch):
 
 def test_the_route_prefix_wins_over_the_page_it_comes_from(router, monkeypatch):
     a, b, _, _, _, jar = two_tabs(router, monkeypatch)
-    assert router.choose(jar, f"/r/{a}/x", referer=f"http://reports/r/{b}/")["meta"]["report"] == RA
-    assert router.choose(jar, "/x", referer=f"http://reports/r/{a}/")["meta"]["report"] == RA
+    assert router.choose(jar, f"/r/{a}/x", referer=f"http://reports/r/{b}/")[0]["meta"]["report"] == RA
+    assert router.choose(jar, "/x", referer=f"http://reports/r/{a}/")[0]["meta"]["report"] == RA
 
 
 def test_a_conversation_nobody_has_is_not_asked_about_on_every_request(router, monkeypatch):
@@ -494,3 +494,160 @@ def test_the_router_listens_where_it_meets_the_app_and_refuses_ambiguous_names(r
     monkeypatch.setattr(router.socket, "getaddrinfo", lambda *a, **k: two)
     with pytest.raises(SystemExit, match="2 addresses"):
         router._address("reports-link")
+
+
+# ---- where a request comes from, and pages the agent wrote ----
+
+APP, REPORTS = "https://omicsbase.utu.fi", "https://openhands.omicsbase.utu.fi"
+SITE = f"/api/omicsbase/report/{RA}/site/"
+
+
+@pytest.fixture
+def check(router):
+    """What Caddy asks before it passes a request on: check(uri, cookie, method, headers) ->
+    (status, port, Location)."""
+    import http.client
+    import threading
+    from http.server import ThreadingHTTPServer
+    server = ThreadingHTTPServer(("127.0.0.1", 0), router.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def ask(uri, cookie="", method="GET", **headers):
+        given = {k.replace("_", "-"): v for k, v in headers.items()}
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+        conn.request("GET", "/check", headers={"Cookie": cookie, "X-Forwarded-Uri": uri, "X-Forwarded-Method": method, **given})
+        res = conn.getresponse()
+        return res.status, res.getheader("X-Roihu-Port"), res.getheader("Location")
+
+    yield ask
+    server.shutdown()
+
+
+def one_route(router, hours=1, **meta):
+    """u1's route for report RA: its id, its port as /check gives it, and its cookie."""
+    job = router.create_route("u1", hours, {"report": RA, **meta})["route"]
+    port = str(router._load(router.ROUTES, {})[job]["port"])
+    return job, port, f"__Host-roihu_route_{job}={cookie_for(router, job, 'u1')}"
+
+
+@pytest.mark.parametrize("kind", ["job", "attached", "linked", "container"])
+def test_only_pages_of_the_app_and_of_reports_reach_a_session(router, check, kind):
+    job, port, cookie = one_route(router, 1 if kind == "job" else None, **({} if kind == "job" else {"kind": kind}))
+    for uri in (f"/r/{job}/api/conversations", f"/r/{job}/sockets/events/{CID}", "/api/omicsbase/session"):
+        for origin in (APP, REPORTS):
+            assert check(uri, cookie, Origin=origin) == (200, port, None)
+        for origin in ("https://other.utu.fi", "http://omicsbase.utu.fi", "https://omicsbase.utu.fi.example.org",
+                       "https://omicsbase.utu.fi:8443", "null", ""):
+            assert check(uri, cookie, Origin=origin) == (403, None, None)
+
+
+def test_addresses_with_a_port_are_told_apart(router, check, monkeypatch):
+    monkeypatch.setattr(router, "APP_URL", "http://localhost:3080")
+    monkeypatch.setattr(router, "PUBLIC_URL", "https://Omics.example.org:443/")
+    _, port, cookie = one_route(router)
+    assert check("/", cookie, Origin="http://localhost:3080")[0] == 200
+    assert check("/", cookie, Origin="https://omics.example.org")[0] == 200
+    assert check("/", cookie, Origin="http://localhost:5173")[0] == 403
+    assert check("/", cookie, Origin="https://omics.example.org:8443")[0] == 403
+
+
+def test_a_request_without_an_origin_is_the_pages_own_or_opens_a_page(router, check):
+    job, port, cookie = one_route(router)
+    uri = f"/r/{job}/api/conversations/{CID}/events/search"
+    passed, refused = (200, port, None), (403, None, None)
+    assert check(uri, cookie) == passed  # a browser that does not say, or curl
+    assert check(uri, cookie, Sec_Fetch_Site="same-origin", Sec_Fetch_Mode="cors") == passed
+    assert check("/", cookie, Sec_Fetch_Site="none", Sec_Fetch_Mode="navigate", Sec_Fetch_Dest="document") == passed
+    # The app's frame, and a link from anywhere.
+    for site in ("same-site", "cross-site"):
+        assert check(f"/conversations/{CID}", cookie, Sec_Fetch_Site=site, Sec_Fetch_Mode="navigate", Sec_Fetch_Dest="iframe") == passed
+        assert check(uri, cookie, Sec_Fetch_Site=site, Sec_Fetch_Mode="no-cors", Sec_Fetch_Dest="image") == refused
+        assert check(uri, cookie, Sec_Fetch_Site=site, Sec_Fetch_Mode="no-cors", Sec_Fetch_Dest="script") == refused
+
+
+def opened(check, uri, cookie, dest="iframe"):
+    """Where a browser that opens `uri` as a page is sent."""
+    status, port, location = check(uri, cookie, Sec_Fetch_Site="same-site", Sec_Fetch_Mode="navigate", Sec_Fetch_Dest=dest)
+    assert (status, port) == (302, None)
+    return location
+
+
+@pytest.mark.parametrize("folder", [SITE, f"/api/omicsbase/report/{RA}/file/", f"/api/conversations/{CID}/workspace/"])
+@pytest.mark.parametrize("prefix", [False, True])
+def test_a_page_the_agent_wrote_opens_at_an_address_its_files_load_from(router, check, folder, prefix):
+    job, port, cookie = one_route(router)
+    page = opened(check, (f"/r/{job}" if prefix else "") + folder + "index.html?v=2", cookie)
+    assert page.startswith("/roihu/files/") and page.endswith(folder + "index.html?v=2")
+    # Its scripts, fonts and frames come without a cookie and from no origin of ours.
+    base = page.removesuffix("index.html?v=2")
+    assert check(base + "site_libs/quarto.js", Origin="null", Sec_Fetch_Site="cross-site", Sec_Fetch_Mode="cors",
+                 Sec_Fetch_Dest="script") == (200, port, None)
+    assert check(base + "widget.html", Sec_Fetch_Site="cross-site", Sec_Fetch_Mode="navigate",
+                 Sec_Fetch_Dest="iframe") == (200, port, None)
+    # The same address again, so the browser's cache holds.
+    assert opened(check, folder + "index.html?v=2", cookie) == page
+    # Safari before 16.4 only says that it takes a page.
+    assert check(folder + "index.html?v=2", cookie, Accept="text/html,application/xhtml+xml,*/*;q=0.8") == (302, None, page.replace(f"/r/{job}", "", 1))
+    assert check(folder + "a.png", cookie, Accept="image/webp,*/*") == (200, port, None)
+
+
+def test_only_pages_the_agent_wrote_move_to_that_address(router, check):
+    job, port, cookie = one_route(router)
+    for uri in ("/", f"/conversations/{CID}", f"/api/omicsbase/report/{RA}", f"/api/omicsbase/report/{RA}/",
+                f"/api/omicsbase/report/{RA}?from=/site/", f"/r/{job}/api/omicsbase/editor/default",
+                "/api/mcp/oauth/redirect?state=x"):
+        assert check(uri, cookie, Sec_Fetch_Dest="document") == (200, port, None)
+    # The report viewer's figures and scripts are read where they are.
+    assert check(SITE + "figures/a.png", cookie, Sec_Fetch_Dest="image") == (200, port, None)
+    assert check(f"/api/omicsbase/report/{RA}/file/a.R", cookie, Sec_Fetch_Dest="empty") == (200, port, None)
+
+
+def test_a_files_address_reads_its_own_folder_and_nothing_else(router, check, monkeypatch):
+    job, port, cookie = one_route(router)
+    page = opened(check, SITE + "index.html", cookie)
+    address = page.removesuffix(SITE + "index.html")
+    assert check(page, method="HEAD") == (200, port, None)
+    refused = (401, None, None)
+    for method in ("POST", "PUT", "DELETE", "OPTIONS"):
+        assert check(page, method=method) == refused
+    for uri in ("/api/conversations", f"/api/omicsbase/report/{RB}/site/index.html", f"/api/omicsbase/report/{RA}/status"):
+        assert check(address + uri) == refused
+    # Its token is no cookie, and a cookie's token opens no files address.
+    token = address.rsplit("/", 1)[1]
+    assert check("/", f"__Host-roihu_route_{job}={token}") == refused
+    assert check(f"/roihu/files/{cookie.split('=', 1)[1]}{SITE}index.html") == refused
+    # It ends with the cookie: at sign-out, when the cookie expires, and with the session.
+    router.sign_out("u1")
+    assert check(page) == refused
+    page = opened(check, SITE + "index.html", f"__Host-roihu_route_{job}={cookie_for(router, job, 'u1')}")
+    assert check(page)[0] == 200
+    now = router.time.time()
+    monkeypatch.setattr(router.time, "time", lambda: now + 3601)
+    assert check(page) == refused
+    monkeypatch.setattr(router.time, "time", lambda: now)
+    assert router.remove(job, "u1") and check(page) == refused
+
+
+def test_a_files_address_opened_in_a_tab_needs_that_browsers_cookie(router, check):
+    job, port, cookie = one_route(router)
+    page = opened(check, SITE + "index.html?v=2", cookie, "document")
+    tab = {"Sec_Fetch_Mode": "navigate", "Sec_Fetch_Dest": "document"}
+    assert check(page, cookie, **tab) == (200, port, None)
+    # Copied to somebody else, or kept open past a sign-out, it leads back to the plain address.
+    assert check(page, **tab) == (302, None, SITE + "index.html?v=2")
+    router.sign_out("u1")
+    assert check(page, cookie, **tab) == (302, None, SITE + "index.html?v=2")
+
+
+def test_a_page_in_use_keeps_its_session_from_idling(router, check):
+    job, _, cookie = one_route(router, None, kind="container")
+    page = opened(check, SITE + "index.html", cookie)
+    router.LAST_SEEN.clear()
+    assert check(page)[0] == 200 and set(router.LAST_SEEN) == {job}
+
+
+def test_a_path_with_dots_that_a_browser_would_have_resolved_is_refused(router, check):
+    job, port, cookie = one_route(router)
+    for uri in (f"/r/{job}/api/conversations/{CID}/workspace/a/..%2F..%2Fx.html", f"{SITE}%2e%2E/x", "/a/../api/x", "//%2e%2e/api/x"):
+        assert check(uri, cookie) == (400, None, None)
+    assert check(SITE + "a..b.html", cookie) == (200, port, None)

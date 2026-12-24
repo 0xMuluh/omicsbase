@@ -1,4 +1,5 @@
 """Quarto report inspection, live status polling, and compiled site file delivery."""
+import re
 import time
 from pathlib import Path
 
@@ -263,8 +264,7 @@ async def get_report_page(request: Request, conversation_id: str):
             "Expires": "0",
         }
         content = html_path.read_text(encoding="utf-8")
-        theme = (request.query_params.get("theme") or request.cookies.get("omicsbase_theme") or "dark").lower()
-        if theme == "light":
+        if request.query_params.get("theme", "").lower() == "light":
             content = content.replace('class="dark"', 'class="light"')
         return HTMLResponse(content=content, status_code=200, headers=headers)
     return HTMLResponse(content="<h1>Report template not found</h1>", status_code=500)
@@ -293,6 +293,27 @@ async def get_report_status(request: Request, conversation_id: str):
     return report
 
 
+# Report pages open sandboxed (deployment/Caddyfile.production), where a browser refuses
+# localStorage and Quarto's first script would stop. The stand-in that published reports get
+# too (LibreChat, api/server/services/ReportPublishing).
+STORAGE = b"""<script>try{window.localStorage}catch(e){var m=new Map(),s={getItem:function(k){return m.has(k)?m.get(k):null},\
+setItem:function(k,v){m.set(k,String(v))},removeItem:function(k){m.delete(k)},clear:function(){m.clear()},\
+key:function(i){return Array.from(m.keys())[i]||null},get length(){return m.size}};\
+Object.defineProperty(window,'localStorage',{value:s,configurable:true});\
+Object.defineProperty(window,'sessionStorage',{value:s,configurable:true})}</script>"""
+HEAD = re.compile(rb"<head(\s[^>]*)?>", re.I)
+DOCTYPE = re.compile(rb"\s*<!doctype[^>]*>", re.I)
+
+
+def _file(target: Path):
+    if target.suffix.lower() not in (".html", ".htm"):
+        return FileResponse(str(target))
+    page = target.read_bytes()
+    start = HEAD.search(page) or DOCTYPE.match(page)
+    top = start.end() if start else 0
+    return HTMLResponse(page[:top] + STORAGE + page[top:])
+
+
 @router.api_route("/api/omicsbase/report/{conversation_id}/site/{path:path}", methods=["GET", "HEAD"])
 @router.api_route("/api/omicsbase/report/{conversation_id}/file/{path:path}", methods=["GET", "HEAD"])
 async def get_report_site_file(request: Request, conversation_id: str, path: str):
@@ -301,14 +322,14 @@ async def get_report_site_file(request: Request, conversation_id: str, path: str
     try:
         target = _resolve_safe_path(site_dir, path)
         if target.is_file():
-            return FileResponse(str(target))
+            return _file(target)
     except Exception:
         pass
 
     try:
         target = _resolve_safe_path(pdir, path)
         if target.is_file():
-            return FileResponse(str(target))
+            return _file(target)
     except Exception:
         pass
 

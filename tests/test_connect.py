@@ -86,3 +86,29 @@ def test_the_home_gets_the_image_plugins_before_the_agent_starts(connect, monkey
         connect.start_agent("job-key", 4000)
     assert steps == [[connect.REPORT_HOME, str(Path.home()), "/home/openhands"], [connect.ENTRYPOINT]]
     assert ("could not be brought up to date" in capsys.readouterr().out) == bool(status)
+
+
+@pytest.mark.parametrize("given, expected", [
+    (None, "omicsbase.example.org,reports.example.org"), ("lab.example.org", "lab.example.org")])
+def test_the_page_server_answers_to_the_addresses_browsers_use(connect, monkeypatch, given, expected):
+    """It refuses a host name it was not given, so a paired computer would answer no browser."""
+    if given:
+        monkeypatch.setenv("OH_ALLOWED_HOSTS", given)
+    else:
+        monkeypatch.delenv("OH_ALLOWED_HOSTS", raising=False)
+    connect.STATE.write_text(connect.json.dumps({
+        "app": "https://omicsbase.example.org", "code": None, "sessionKey": "key", "relayFingerprint": "fp",
+        "relayUrl": "https://Reports.example.org:8443", "relayRemote": "R:127.0.0.1:18100", "relayAuth": "job-1:pw"}))
+    started = {}
+
+    def execvpe(path, argv, env):
+        started.update(env)
+        raise Started
+
+    monkeypatch.setattr(connect.sys, "argv", ["omicsbase-reports", "https://omicsbase.example.org/"])
+    monkeypatch.setattr(connect.subprocess, "Popen", lambda *a, **kw: None)
+    monkeypatch.setattr(connect.subprocess, "run", lambda argv, **kw: connect.subprocess.CompletedProcess(argv, 0))
+    monkeypatch.setattr(connect.os, "execvpe", execvpe)
+    with pytest.raises(Started):
+        connect.main()
+    assert started["OH_ALLOWED_HOSTS"] == expected

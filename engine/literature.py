@@ -12,7 +12,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
+
+from engine.kernel import note_folder
 
 # OMICSBASE_LITERATURE=off leaves the search out of the agent's tools (engine/server.py).
 ENABLED = os.environ.get("OMICSBASE_LITERATURE") != "off"
@@ -25,7 +26,7 @@ RETRY_DELAY_SECONDS = 2
 DEFAULT_LIMIT = 5
 MAX_LIMIT = 10
 ABSTRACT_CHARS = 600
-LOG_NAME = "literature-lookups.jsonl"
+LOG = ".omicsbase/literature-lookups.jsonl"  # from the note's folder
 MAX_LOG_RECORDS = 500
 MAX_TEXT_CHARS = 200_000
 
@@ -99,29 +100,13 @@ def search_europepmc(query, limit=DEFAULT_LIMIT):
     return [_paper(record) for record in ((data.get("resultList") or {}).get("result") or [])][:limit]
 
 
-def log_path(note_dir):
-    return Path(note_dir) / ".omicsbase" / LOG_NAME
-
-
 def _normal(query):
     return " ".join(str(query).lower().split())
 
 
 def read_log(note_dir):
     """The note's most recent searches; empty when it has none."""
-    path = log_path(note_dir)
-    if not path.exists():
-        return []
-    records = []
-    with open(path, "r", encoding="utf-8", errors="ignore") as handle:
-        for line in handle.readlines()[-MAX_LOG_RECORDS:]:
-            try:
-                record = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(record, dict):
-                records.append(record)
-    return records
+    return note_folder.read_json_lines(note_dir, LOG)[-MAX_LOG_RECORDS:]
 
 
 def cached(note_dir, query, limit):
@@ -133,10 +118,9 @@ def cached(note_dir, query, limit):
 
 
 def log_search(note_dir, query, limit, papers):
-    path = log_path(note_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps({"query": _normal(query), "limit": limit, "papers": papers}) + "\n")
+    record = {"query": _normal(query), "limit": limit, "papers": papers}
+    with note_folder.open_to_append(note_dir, LOG, make=True) as handle:
+        handle.write((json.dumps(record) + "\n").encode())
 
 
 def to_markdown(query, papers):

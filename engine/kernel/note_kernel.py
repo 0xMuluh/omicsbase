@@ -7,6 +7,7 @@ stay in memory across conversation turns without costly re-serialization.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import os
@@ -16,6 +17,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from engine.kernel import note_folder
 from engine.kernel.sandbox import session_command
 
 logger = logging.getLogger("note_kernel")
@@ -598,8 +600,9 @@ _kernels: dict[str, KernelHandle] = {}
 _registry_lock = threading.Lock()
 
 
-def _kernel_root(project_dir: str) -> Path:
-    return Path(project_dir).resolve() / KERNEL_DIR_REL
+def _kernel_file(name: str) -> str:
+    """A file of the session, from the note's folder."""
+    return f"{KERNEL_DIR_REL}/{name}"
 
 
 def _pid_alive(pid: int) -> bool:
@@ -627,6 +630,15 @@ def _works_in(pid: int, project_dir: str) -> bool:
         return False
 
 
+def _saved_pid(project_dir: str) -> int | None:
+    """The process in the note's pid file, if it is this note's R session."""
+    try:
+        pid = int(note_folder.read_text(project_dir, _kernel_file(PID_FILE_NAME)))
+        return pid if _pid_alive(pid) and _works_in(pid, project_dir) else None
+    except (OSError, ValueError, OverflowError):
+        return None
+
+
 def _alive(handle: KernelHandle) -> bool:
     """Whether the handle's kernel is running. A kernel this process started is asked
     directly: between fork and exec its command line is not yet Rscript's."""
@@ -635,50 +647,44 @@ def _alive(handle: KernelHandle) -> bool:
     return _pid_alive(handle.pid)
 
 
-def _write_atomic(path: Path, text: str) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
-
-
-def _read_done(root: Path, request_id: str) -> dict[str, Any] | None:
-    path = root / f"{DONE_PREFIX}{request_id}.json"
-    if not path.exists():
-        return None
+def _read_done(project_dir: str, request_id: str) -> dict[str, Any] | None:
+    marker = _kernel_file(f"{DONE_PREFIX}{request_id}.json")
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
-        payload = {"status": "ok"}
-    try:
-        path.unlink()
+        payload = json.loads(note_folder.read_text(project_dir, marker))
     except OSError:
-        pass
+        return None
+    except ValueError:  # R is still writing it
+        payload = {"status": "ok"}
+    note_folder.remove(project_dir, marker)
     return payload
 
 
 def start_kernel(project_dir: str) -> KernelHandle:
     """Launch the kernel R process for a thread scope."""
-    root = _kernel_root(project_dir)
-    root.mkdir(parents=True, exist_ok=True)
-    script = root / KERNEL_SCRIPT_NAME
-    script.write_text(
+    script = _kernel_file(KERNEL_SCRIPT_NAME)
+    note_folder.write_text(
+        project_dir, script,
         build_kernel_script(
             quiet_package_startup=True,
             capture_plots=True,
         ),
-        encoding="utf-8",
+        make=True,
     )
-    log_handle = open(root / KERNEL_LOG_NAME, "ab")
-    argv, env = session_command(project_dir, ["Rscript", "--vanilla", (KERNEL_DIR_REL / KERNEL_SCRIPT_NAME).as_posix()])
-    proc = subprocess.Popen(
-        argv,
-        env=env,
-        cwd=project_dir,
-        stdout=log_handle,
-        stderr=subprocess.STDOUT,
-    )
-    _write_atomic(root / PID_FILE_NAME, str(proc.pid))
+    argv, env = session_command(project_dir, ["Rscript", "--vanilla", script])
+    with note_folder.open_to_append(project_dir, _kernel_file(KERNEL_LOG_NAME)) as log_handle:
+        proc = subprocess.Popen(
+            argv,
+            env=env,
+            cwd=project_dir,
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+        )
     handle = KernelHandle(project_dir, proc.pid, proc)
+    try:
+        note_folder.write_text(project_dir, _kernel_file(PID_FILE_NAME), str(proc.pid))
+    except OSError:
+        kill_kernel(handle)
+        raise
     logger.info("note kernel started pid=%s scope=%s", proc.pid, project_dir)
     return handle
 
@@ -689,13 +695,7 @@ def ensure_kernel(
     on_phase: Callable[[str], None] | None = None,
 ) -> KernelHandle:
     """Return a live kernel for the scope, starting or reusing one."""
-    root = _kernel_root(project_dir)
-    root.mkdir(parents=True, exist_ok=True)
-    lock_path = root / START_LOCK_NAME
-
-    with open(lock_path, "a+") as lock_handle:
-        import fcntl
-
+    with note_folder.open_to_append(project_dir, _kernel_file(START_LOCK_NAME), make=True) as lock_handle:
         fcntl.flock(lock_handle, fcntl.LOCK_EX)
         try:
             handle = _kernels.get(project_dir)
@@ -706,22 +706,17 @@ def ensure_kernel(
                     return handle
                 shutdown_kernel(handle, SAVE_WAIT_SECONDS)
 
-            pid_file = root / PID_FILE_NAME
-            if pid_file.exists():
-                try:
-                    pid = int(pid_file.read_text().strip())
-                    if _pid_alive(pid) and _works_in(pid, project_dir):
-                        handle = KernelHandle(project_dir, pid)
-                        with _registry_lock:
-                            _kernels[project_dir] = handle
-                        return handle
-                except (ValueError, OSError):
-                    pass
+            pid = _saved_pid(project_dir)
+            if pid is not None:
+                handle = KernelHandle(project_dir, pid)
+                with _registry_lock:
+                    _kernels[project_dir] = handle
+                return handle
 
             _make_room(project_dir, on_phase)
             if on_phase:
-                restoring = (Path(project_dir) / WORKSPACE_RELATIVE_PATH).exists()
-                on_phase("restoring_session" if restoring else "starting_r")
+                saved = note_folder.info(project_dir, WORKSPACE_RELATIVE_PATH)
+                on_phase("starting_r" if saved is None else "restoring_session")
             handle = start_kernel(project_dir)
             with _registry_lock:
                 _kernels[project_dir] = handle
@@ -733,11 +728,9 @@ def ensure_kernel(
 def save_after_cell(project_dir: str) -> dict[str, float]:
     """Asks R to save the session after a slow cell, unless its saved workspace is large.
     A session never saved is asked too; R then checks its objects' size instead."""
-    try:
-        if (Path(project_dir) / WORKSPACE_RELATIVE_PATH).stat().st_size > SAVE_AFTER_CELL_MAX_BYTES:
-            return {}
-    except FileNotFoundError:
-        pass
+    saved = note_folder.info(project_dir, WORKSPACE_RELATIVE_PATH)
+    if saved is not None and saved.st_size > SAVE_AFTER_CELL_MAX_BYTES:
+        return {}
     return {"save_after_seconds": SAVE_AFTER_CELL_SECONDS}
 
 
@@ -752,16 +745,15 @@ def request_cell(
     on_phase: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Send one cell to the kernel and wait for its done marker."""
-    root = _kernel_root(handle.project_dir)
-    _write_atomic(
-        root / REQUEST_FILE_NAME,
+    note_folder.write_text(
+        handle.project_dir, _kernel_file(REQUEST_FILE_NAME),
         json.dumps({"id": request_id, "run_dir": run_dir_rel, "source": source,
                     **save_after_cell(handle.project_dir)}),
     )
     handle.last_used = time.time()
     # R creates the cell's console file as it begins to run the cell. Until then it is
     # starting or restoring, which has a limit of its own.
-    console = Path(handle.project_dir) / run_dir_rel / CONSOLE_FILE_NAME
+    console = f"{run_dir_rel}/{CONSOLE_FILE_NAME}"
     running = False
     deadline = time.monotonic() + R_START_SECONDS
 
@@ -769,12 +761,12 @@ def request_cell(
         if cancel_check and cancel_check():
             kill_kernel(handle)
             raise KernelCancelled("Cell execution cancelled")
-        if not running and console.exists():
+        if not running and note_folder.info(handle.project_dir, console) is not None:
             running = True
             deadline = time.monotonic() + max(1, int(timeout_seconds)) + 5
             if on_phase:
                 on_phase("running")
-        done = _read_done(root, request_id)
+        done = _read_done(handle.project_dir, request_id)
         if done is not None:
             handle.last_used = time.time()
             return done
@@ -798,15 +790,16 @@ def shutdown_kernel(handle: KernelHandle, wait_seconds: float = SHUTDOWN_WAIT_SE
         with _registry_lock:
             _kernels.pop(handle.project_dir, None)
         return
-    root = _kernel_root(handle.project_dir)
     try:
-        _write_atomic(
-            root / REQUEST_FILE_NAME,
+        note_folder.write_text(
+            handle.project_dir, _kernel_file(REQUEST_FILE_NAME),
             json.dumps({"id": f"shutdown-{int(time.time() * 1000)}", "shutdown": True}),
         )
         deadline = time.monotonic() + wait_seconds
         while time.monotonic() < deadline and _alive(handle):
             time.sleep(POLL_INTERVAL)
+    except OSError as err:
+        logger.warning("note kernel could not be asked to save scope=%s: %s", handle.project_dir, err)
     finally:
         kill_kernel(handle)
 
@@ -837,11 +830,8 @@ def kill_note_kernel(project_dir: str) -> None:
     with _registry_lock:
         handle = _kernels.get(project_dir)
     if handle is None:
-        try:
-            pid = int((_kernel_root(project_dir) / PID_FILE_NAME).read_text().strip())
-        except (ValueError, OSError):
-            return
-        if not (_pid_alive(pid) and _works_in(pid, project_dir)):
+        pid = _saved_pid(project_dir)
+        if pid is None:
             return
         handle = KernelHandle(project_dir, pid)
     kill_kernel(handle)
@@ -849,9 +839,7 @@ def kill_note_kernel(project_dir: str) -> None:
 
 def _try_lock_idle(handle: KernelHandle):
     """The note's execute lock if no cell is running, else None. Held, no cell can start."""
-    lock = open(_kernel_root(handle.project_dir) / EXECUTE_LOCK_NAME, "a+")
-    import fcntl
-
+    lock = note_folder.open_to_append(handle.project_dir, _kernel_file(EXECUTE_LOCK_NAME))
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -862,7 +850,15 @@ def _try_lock_idle(handle: KernelHandle):
 
 def _stop_if_idle(handle: KernelHandle, idle_for: float = 0) -> bool:
     """Save and stop a session that has no cell running and has been idle long enough."""
-    lock = _try_lock_idle(handle)
+    try:
+        lock = _try_lock_idle(handle)
+    except OSError as err:
+        if not note_folder.lost(err):
+            raise
+        # The note was deleted, or a cell put something else in place of the session's files:
+        # no cell can run here and nothing can be saved.
+        kill_kernel(handle)
+        return True
     if lock is None:
         return False
     try:

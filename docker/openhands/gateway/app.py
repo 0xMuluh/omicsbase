@@ -29,7 +29,8 @@ app = FastAPI(title="OmicsBase OpenHands Gateway", version="1.0.0")
 
 # Credentialed cross-origin requests come only from the OmicsBase app (DOMAIN_CLIENT), also in a
 # session container of a server install, which the launcher gives the app's address. A Roihu
-# job is not given it: there the job's session key guards every request.
+# job is not given it: there the job's session key guards every request, and Caddy adds the key
+# only for the app's and the Reports page's own requests (deployment/roihu/roihu_router.py).
 APP_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("DOMAIN_CLIENT", "").split(",") if o.strip()]
 if ROIHU and not APP_ORIGINS:
     origins = {"allow_origin_regex": r"https?://.*"}

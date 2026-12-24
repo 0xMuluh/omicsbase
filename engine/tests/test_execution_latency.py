@@ -84,7 +84,7 @@ class ExecutionLatencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result['success'])
         self.assertIn('expected test failure', result['error'])
         execution_id = 'd' * 24
-        flag = Path(server._cancel_path('queued', execution_id))
+        flag = Path(*server._cancel_flag('queued', execution_id))
         flag.parent.mkdir(parents=True)
         flag.write_text('1')
         result = await asyncio.to_thread(server._run_cell, 'stop("must not execute")', 'queued', 10, execution_id)

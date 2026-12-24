@@ -13,6 +13,7 @@ for f in docker-compose.yml Caddyfile .env.example; do
 done
 cp .env.example .env
 mkdir -p data/projects data/engine-cache
+chmod 2770 data/projects  # closed to the server's other accounts
 ```
 
 In `.env`, set `ENGINE_DOMAIN` to the server's name, `OMICSBASE_ENGINE_SECRET` to the value

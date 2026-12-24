@@ -16,7 +16,14 @@ session as a backend at `/r/<route>` on this host, so the page's own calls name 
 Caddy takes the prefix off after `/check`. Other requests (the page itself, its report
 viewer, OmicsBase's calls with a launch ticket) go to the route of the report or conversation
 they name, or that the page they come from names, else to the newest. A request only ever
-reaches a route whose cookie the browser holds.
+reaches a route whose cookie the browser holds, and only from OmicsBase's own pages and the
+Reports page (see elsewhere()).
+
+A page the agent wrote (a report's site, an HTML or SVG file) must not act as the signed-in
+user. Caddy sends it with a sandbox header, so its scripts run with no address of their own,
+and a browser then sends no cookies for its styles, scripts and images. Such a page therefore
+opens at `/roihu/files/<token>/<its path>`: the token lets it read the folder it is in, and
+nothing else.
 
     roihu_router.py serve          # check service for Caddy (127.0.0.1:18095) and the
                                    # private interface for OmicsBase (Docker network, :18096)
@@ -47,7 +54,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 STATE = Path(os.environ.get("ROIHU_ROUTER_STATE", "/srv/omicsbase/roihu-relay"))
 ROUTES = STATE / "routes.json"
@@ -70,6 +77,11 @@ ROUTE_COOKIE_NAME = "__Host-roihu_route_"
 ROUTE_COOKIE = re.compile(r"^__Host-roihu_route_([a-f0-9]{16})$")
 # The route a request names: the Reports page's own calls go to /r/<route>/...
 PREFIX = re.compile(r"^/r/([a-f0-9]{16})(?=/|$)")
+# The folders with pages an agent wrote, and the address their pages open at (see above).
+WRITTEN = re.compile(r"^/api/(?:omicsbase/report/[^/?]+/(?:site|file)|conversations/[^/?]+/workspace)/")
+FILES = re.compile(r"^/roihu/files/([^/]+)(/api/.*)$")
+# Sec-Fetch-Dest of a request whose answer the browser shows as a page.
+PAGE_DESTS = ("document", "iframe", "frame", "embed", "object")
 CONVERSATION_ID = re.compile(r"^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$")
 # The Reports page's backend entries: one per route, and the one from before.
 BACKEND = "omicsbase-roihu"
@@ -180,20 +192,25 @@ def _live(r):
     return r["expires"] is None or r["expires"] >= time.time()
 
 
-def sign(job, expires, generation=0):
-    # "i", when the cookie was made: with several routes, a request that names none goes to the
-    # newest.
-    claims = {"j": job, "e": expires, "g": generation, "i": int(time.time())}
+def _signed(claims, use=""):
+    """A token with these claims. `use` tells the tokens of files addresses from cookies, so
+    neither opens what the other does."""
     body = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
-    mac = hmac.new(_secret(), body.encode(), hashlib.sha256).hexdigest()
+    mac = hmac.new(_secret(), f"{use}{body}".encode(), hashlib.sha256).hexdigest()
     return f"{body}.{mac}"
 
 
-def _token(token, routes=None):
+def sign(job, expires, generation=0):
+    # "i", when the cookie was made: with several routes, a request that names none goes to the
+    # newest.
+    return _signed({"j": job, "e": expires, "g": generation, "i": int(time.time())})
+
+
+def _token(token, routes=None, use=""):
     """The claims and route of a valid, unexpired token, else None."""
     try:
         body, mac = token.split(".")
-        good = hmac.new(_secret(), body.encode(), hashlib.sha256).hexdigest()
+        good = hmac.new(_secret(), f"{use}{body}".encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(mac, good):
             return None
         claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
@@ -229,8 +246,8 @@ def _cookies(header):
 
 
 def held(header):
-    """The routes this browser holds a valid cookie for, {route: (route data, made at)}, and the
-    names of its route cookies that open nothing any more."""
+    """The routes this browser holds a valid cookie for, {route: (route data, the cookie's
+    claims)}, and the names of its route cookies that open nothing any more."""
     routes = _load(ROUTES, {})
     found, dead = {}, []
     for name, value in _cookies(header).items():
@@ -240,15 +257,18 @@ def held(header):
         claims = _token(value, routes)
         # A route's cookie opens that route only.
         if claims and (not named or named.group(1) == claims[0]["j"]):
-            found[claims[0]["j"]] = (claims[1], claims[0].get("i", 0))
+            found[claims[0]["j"]] = (claims[1], claims[0])
         else:
             dead.append(name)
     return found, dead
 
 
+def _newest_first(routes, jobs):
+    return sorted(jobs, key=lambda j: (routes[j][1].get("i", 0), j), reverse=True)
+
+
 def _newest(routes, jobs):
-    jobs = list(jobs)
-    return max(jobs, key=lambda j: (routes[j][1], j)) if jobs else None
+    return next(iter(_newest_first(routes, jobs)), None)
 
 
 def _for_report(routes, report):
@@ -285,7 +305,7 @@ def _for_conversation(routes, conversation):
         return job
     if time.time() - MISSES.get(conversation, 0) < MISS_SECONDS:
         return None
-    order = sorted(routes, key=lambda j: (routes[j][1], j), reverse=True)
+    order = _newest_first(routes, routes)
     with ThreadPoolExecutor(len(order)) as pool:
         found = list(pool.map(lambda j: _has_conversation(routes[j][0], conversation), order))
     job = next((j for j, has in zip(order, found) if has), None)
@@ -323,8 +343,9 @@ def _ticket_report(authorization):
 
 
 def choose(cookie, uri, authorization="", referer=""):
-    """The route a request is for, among those this browser holds a valid cookie for; None when
-    there is none, or the route the request names is not one of them.
+    """The route a request is for and the claims of its cookie, among those this browser holds
+    a valid cookie for; None when there is none, or the route the request names is not one of
+    them.
 
     One route: that one, as with one cookie per browser. Several (reports open in several
     tabs): the route in a /r/<route> prefix; else the first report or conversation id in the
@@ -349,7 +370,46 @@ def choose(cookie, uri, authorization="", referer=""):
     if not job:
         return None
     LAST_SEEN[job] = time.time()
-    return routes[job][0]
+    return routes[job]
+
+
+def _origin(url):
+    """Scheme, host and port, written as browsers write an Origin."""
+    parts = urlsplit(url)
+    own_port = {"https": ":443", "http": ":80"}.get(parts.scheme, "")
+    return f"{parts.scheme}://{parts.netloc.lower().removesuffix(own_port)}"
+
+
+def elsewhere(headers):
+    """Whether the request comes from a page that is neither OmicsBase's nor the Reports page.
+
+    Browsers send the page's address in Origin with calls, WebSockets and forms that post.
+    With links, frames, images and scripts they send none, and Sec-Fetch-Site says where the
+    page is: from another site only a link or a frame passes, which shows the page to the user
+    and tells the other site nothing."""
+    origin = headers.get("Origin")
+    if origin is not None:
+        return origin not in (_origin(APP_URL), _origin(PUBLIC_URL))
+    return (headers.get("Sec-Fetch-Site") in ("same-site", "cross-site")
+            and headers.get("Sec-Fetch-Mode") != "navigate")
+
+
+def files_address(claims, uri):
+    """Where a page the agent wrote opens, from the claims of the route's cookie; None for
+    every other address. The token ends with the cookie."""
+    path = PREFIX.sub("", uri)
+    folder = WRITTEN.match(path)
+    return folder and f"/roihu/files/{_signed({**claims, 'p': folder[0]}, 'files:')}{path}"
+
+
+def files_route(token, path):
+    """The route whose files a files address reads, as choose() gives it; None when its token
+    is no longer valid or names another folder."""
+    found = _token(token, use="files:")
+    if found is None or not path.startswith(found[0]["p"]):
+        return None
+    LAST_SEEN[found[0]["j"]] = time.time()
+    return found[1], found[0]
 
 
 def _sync_authfile(routes):
@@ -877,20 +937,47 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _answer(self, status, headers=None):
+        self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+
+    def _check(self):
+        """Whether Caddy passes a request on, and to which port with which key. Its forward_auth
+        gives the request's own address and method in X-Forwarded-Uri and X-Forwarded-Method."""
+        uri, cookie = self.headers.get("X-Forwarded-Uri", ""), self.headers.get("Cookie", "")
+        dest = self.headers.get("Sec-Fetch-Dest")
+        # Browsers resolve ".." themselves; written as %2F.. it would be one path to Caddy's
+        # rules and another to the session.
+        if ".." in unquote(uri.partition("?")[0]).split("/"):
+            return self._answer(400)
+        files = FILES.match(uri)
+        if files:
+            token, path = files.groups()
+            found = files_route(token, path) if self.headers.get("X-Forwarded-Method") in ("GET", "HEAD") else None
+            # In a tab of its own the address also needs the browser's cookie, so a copied link
+            # opens nothing in somebody else's; the plain address then gives a new one or refuses.
+            # Safari before 16.4 does not say what it opens, and opens such a link while it lasts.
+            if dest == "document" and not (found and found[1]["j"] in held(cookie)[0]):
+                return self._answer(302, {"Location": path})
+        elif elsewhere(self.headers):
+            return self._answer(403)
+        else:
+            found = choose(cookie, uri, self.headers.get("Authorization", ""), self.headers.get("Referer", ""))
+            # Safari before 16.4 does not say what it opens.
+            opens = dest in PAGE_DESTS or (dest is None and self.headers.get("Accept", "").startswith("text/html"))
+            page = found and opens and files_address(found[1], uri)
+            if page:
+                return self._answer(302, {"Location": page})
+        if found is None:
+            return self._answer(204 if CHECK_FALLBACK and not files else 401)
+        self._answer(200, {"X-Roihu-Port": str(found[0]["port"]), "X-Session-API-Key": found[0]["session_key"]})
+
     def do_GET(self):
         url = urlsplit(self.path)
         if url.path == "/check":
-            # Caddy's forward_auth passes the request's own path in X-Forwarded-Uri.
-            route = choose(self.headers.get("Cookie", ""), self.headers.get("X-Forwarded-Uri", ""),
-                           self.headers.get("Authorization", ""), self.headers.get("Referer", ""))
-            if route is None:
-                self.send_response(204 if CHECK_FALLBACK else 401)
-                self.end_headers()
-                return
-            self.send_response(200)
-            self.send_header("X-Roihu-Port", str(route["port"]))
-            self.send_header("X-Session-API-Key", route["session_key"])
-            self.end_headers()
+            self._check()
         elif url.path == "/roihu/open":
             token = use_open_code(parse_qs(url.query).get("c", [""])[0])
             found = token and _token(token)

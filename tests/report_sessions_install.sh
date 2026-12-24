@@ -12,10 +12,11 @@
 # session must be missing from the others. Then the whole path through reports-gate with an
 # open link, three reports of one user open in three tabs of one browser (one cookie jar, each
 # tab reaching its own container), that nothing answers without a route (a launch ticket
-# included), the caps, a stop that leaves the other tabs working and a restart,
-# "Use my own computer", a stopped launcher, the idle stop, and a sealed session with an
-# install's model proxy. Start times go to the job summary, and memory at rest too when
-# MEASURE_MEMORY is set (reports-image.yml, run by hand).
+# included) or to another site's page, that a page the agent wrote opens sandboxed, the caps,
+# a stop that leaves the other tabs working and a restart, "Use my own computer", a stopped
+# launcher, the idle stop, and a sealed session with an install's model proxy. Start times go to
+# the job summary, and memory at rest too when MEASURE_MEMORY is set (reports-image.yml, run by
+# hand).
 set -uo pipefail
 image=$1 machine_image=$2
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -31,7 +32,8 @@ cp "$repo/local/docker-compose.yml" "$repo/local/reports-gate.Caddyfile" "$work/
 cd "$work" || exit 1
 # As install.sh makes them; the app makes report folders group-writable.
 mkdir -p data/projects/users data/reports-link data/report-sessions
-chmod 2775 data/projects data/projects/users
+chmod 700 data
+chmod 2770 data/projects data/projects/users
 for ur in $A/$A1 $A/$A2 $A/$A3 $B/$B1 $B/$B2; do
   mkdir -p "data/projects/users/$ur" && chmod 2775 "data/projects/users/${ur%/*}" "data/projects/users/$ur"
   echo "note of ${ur#*/}" > "data/projects/users/$ur/note-${ur#*/}.txt"
@@ -39,6 +41,7 @@ done
 cat > .env <<EOF
 OMICSBASE_VERSION=sessions-test
 OMICSBASE_AUTH_SECRET=$auth_secret
+OMICSBASE_ENGINE_SECRET=unused
 OMICSBASE_LINK_SECRET=$secret
 OMICSBASE_LAUNCHER_SECRET=$launcher_secret
 MONGO_PASSWORD=unused
@@ -208,6 +211,30 @@ check "tabs: what a report page loads reaches that page's report" \
   '[ "$(in_jar "/api/omicsbase/report/default/file/note-$A1.txt" -f -H "Referer: http://localhost:3001/api/omicsbase/report/$A1/")" = "$(note $A1)" ]'
 check "tabs: each tab's page loads, reloaded too" \
   '[ "$(code in_jar /r/$rA1/)" = 200 ] && [ "$(code in_jar /)" = 200 ]'
+# Requests from elsewhere, and pages the agent wrote: what a browser sends, through the gate.
+site=/api/omicsbase/report/$A1/site
+docker exec "$hA1" bash -c "mkdir -p /projects/$A1/_site && cd /projects/$A1/_site && echo '<html><head></head><img src=x>' > index.html &&
+  echo 'body {}' > site.css && printf '%%PDF-1.4' > paper.pdf"
+answer() { in_jar "$1" -o /dev/null -D - "${@:2}" | tr -d '\r'; }
+check "gate: only the app and the Reports page may call a session" \
+  '[ "$(code in_jar "$site/site.css" -H "Origin: http://localhost:3080")" = 200 ] &&
+   [ "$(code in_jar "$site/site.css" -H "Origin: http://localhost:3001")" = 200 ] &&
+   [ "$(code in_jar "$site/site.css" -H "Origin: http://localhost:5173")" = 403 ] &&
+   [ "$(code in_jar "$site/site.css" -H "Origin: null")" = 403 ]'
+page=$(answer "$site/index.html" -H "Sec-Fetch-Dest: iframe" | sed -n 's/^[Ll]ocation: //p')
+check "gate: a report opens at an address of its own" '[[ "$page" == /roihu/files/*"$site/index.html" ]]'
+check "gate: its styles load from there without a cookie" \
+  '[ "$(curl -fsS -H "Origin: null" "http://localhost:3001${page%index.html}site.css")" = "body {}" ]'
+check "gate: it runs sandboxed" \
+  'curl -fsS -o /dev/null -D - "http://localhost:3001$page" | grep -qi "^content-security-policy: sandbox allow-scripts" &&
+   ! curl -fsS -o /dev/null -D - "http://localhost:3001$page" | grep -qi "allow-same-origin"'
+check "gate: a PDF does not, as browsers would not show it" \
+  '[ "$(curl -fsS -o /dev/null -D - "http://localhost:3001${page%index.html}paper.pdf" | tr -d "\r" | grep -ci "^content-type: application/pdf\|^content-security-policy")" = 1 ]'
+check "gate: that address opens nothing else of the session" \
+  '[ "$(code curl -sS "http://localhost:3001${page%"$site"/*}/api/conversations/count")" = 401 ]'
+check "gate: the report viewer is not sandboxed" \
+  '[ "$(code in_jar "/api/omicsbase/report/$A1")" = 200 ] &&
+   ! answer "/api/omicsbase/report/$A1" | grep -qi "^content-security-policy"'
 tokA1=$(awk -v n="__Host-roihu_route_$rA1" '$6 == n { print $7 }' "$jar")
 check "tabs: another user's route is refused" '[ "$(code in_jar "/r/$rB1/api/conversations/count")" = 401 ]'
 check "tabs: a made-up route is refused" '[ "$(code in_jar /r/0123456789abcdef/api/conversations/count)" = 401 ]'

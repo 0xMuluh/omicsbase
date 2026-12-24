@@ -10,9 +10,12 @@ runs/ (each cell's console, plots and tables, reported on their own), _site/ and
 from __future__ import annotations
 
 import os
+import stat
 import time
 from typing import Any
 from urllib.parse import quote
+
+from engine.kernel import note_folder
 
 SKIPPED_TOP_LEVEL = frozenset({"runs", "_site", "_freeze"})
 # Entries looked at per listing, so a note with a very large folder stays fast.
@@ -30,34 +33,24 @@ class Snapshot:
         self.started_ns = started_ns
 
 
+def _left_out(rel: str) -> bool:
+    return rel in SKIPPED_TOP_LEVEL or os.path.basename(rel).startswith(".")
+
+
 def snapshot(note_dir: str, max_entries: int = MAX_ENTRIES) -> Snapshot:
-    """The note's files with their sizes and modification times."""
+    """The note's files with their sizes and modification times. A disk error ends the list
+    early, since a cell should not fail for it."""
     started_ns = time.time_ns()
     files: dict[str, tuple[int, int]] = {}
-    seen = 0
-    pending = [""]
-    while pending:
-        rel_dir = pending.pop()
-        try:
-            with os.scandir(os.path.join(note_dir, rel_dir)) as entries:
-                for entry in entries:
-                    name = entry.name
-                    if name.startswith(".") or (not rel_dir and name in SKIPPED_TOP_LEVEL):
-                        continue
-                    seen += 1
-                    if seen > max_entries:
-                        return Snapshot(files, False, started_ns)
-                    rel = f"{rel_dir}/{name}" if rel_dir else name
-                    try:
-                        if entry.is_dir(follow_symlinks=False):
-                            pending.append(rel)
-                        elif entry.is_file(follow_symlinks=False):
-                            stat = entry.stat(follow_symlinks=False)
-                            files[rel] = (stat.st_size, stat.st_mtime_ns)
-                    except OSError:
-                        continue
-        except OSError:
-            continue
+    entries = note_folder.walk(note_dir, _left_out)
+    try:
+        for seen, (rel, found) in enumerate(entries, start=1):
+            if seen > max_entries:
+                return Snapshot(files, False, started_ns)
+            if stat.S_ISREG(found.st_mode):
+                files[rel] = (found.st_size, found.st_mtime_ns)
+    except OSError:
+        return Snapshot(files, False, started_ns)
     return Snapshot(files, True, started_ns)
 
 

@@ -201,6 +201,10 @@ def main():
         fail("the OmicsBase address must start with https://")
 
     s = settings(app, args.pair, args.name)
+    # The page server refuses requests for any public name it was not given. Browsers reach this
+    # machine at the Reports address, where the relay is too, and OmicsBase's own pages call it.
+    os.environ.setdefault("OH_ALLOWED_HOSTS", ",".join(
+        urllib.parse.urlsplit(url).hostname for url in (app, s["relayUrl"])))
     port = free_port()
     # chisel reads the relay credential from AUTH, so it never appears in the process list,
     # and keeps reconnecting if the connection drops.

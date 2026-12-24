@@ -34,7 +34,8 @@ A long step that prints nothing until it is done shows its text when it ends.
 A cell can use **10 minutes of R time**.
 
 - The clock starts when R starts running the code. That is when the cell says **Running**.
-- Waiting does not count. Waiting for a free R server, starting R and restoring your session use none of the 10 minutes.
+- Waiting does not count. Waiting for a free R server or for the previous cell, starting R and restoring your session use none of the 10 minutes.
+- A cell waits up to six hours for the cells before it. After that it stops and says **Stopped after waiting 6 hours. The cell did not run.**
 - The limit is the same for cells you run and cells the agent runs.
 
 When the 10 minutes are over, the cell stops and says:
@@ -54,9 +55,11 @@ If a step needs more than 10 minutes, ask the agent to split it into smaller ste
 
    > Cancelled. R was restarted, so objects made since the session was last saved are gone. Run the earlier cells again to recreate them.
 
+   A cell that was still waiting says **Cancelled. The cell did not run.** One that R had just finished says **Cancelled, but R had already finished the cell, so nothing was lost.**
+
 ## After a timeout or a cancel {#after-stop}
 
-To stop a cell, OmicsBase restarts the note's R. It saves the note's R objects from time to time, and after a restart R loads the saved objects again. Objects made after the last save are gone.
+To stop a running cell, OmicsBase restarts the note's R. It saves the note's R objects from time to time, and after a restart R loads the saved objects again. Objects made after the last save are gone.
 
 What to do:
 

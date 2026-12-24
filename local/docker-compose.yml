@@ -49,6 +49,7 @@ services:
       # Notes run on the engine below, or on your own server when ENGINE_URL is set in .env.
       - ENGINE_URL=${ENGINE_URL:-http://engine:8001}
       - PROJECTS_DIR=/app/projects
+      - OMICSBASE_AUTH_SECRET=${OMICSBASE_AUTH_SECRET:?run install.sh or set OMICSBASE_AUTH_SECRET in .env}
       # Reports: one container per open report, started by reports-launcher, behind reports-gate.
       - OMICSBASE_REPORTS_MODE=containers
       - OMICSBASE_REPORTS_LAUNCHER_URL=http://reports-launcher:18097
@@ -57,7 +58,7 @@ services:
       # "Use my own computer": users' machines, through the reports-link service.
       - ROIHU_ROUTER_URL=http://reports-link:18096
       # The image users run on their own machine (deployment/roihu/Dockerfile).
-      - ROIHU_IMAGE_TAG=v1.57.0-roihu4
+      - ROIHU_IMAGE_TAG=v1.57.0-roihu5
       - ROIHU_ROUTER_SECRET=${OMICSBASE_LINK_SECRET:?run install.sh or set OMICSBASE_LINK_SECRET in .env}
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -144,8 +145,7 @@ services:
       # Where browsers fetch notes' plots and tables.
       - BASE_URL=${OMICSBASE_ENGINE_PUBLIC_URL:-http://localhost:8001}
       - DOMAIN_CLIENT=${OMICSBASE_URL:-http://localhost:3080}
-      - OMICSBASE_AUTH_SECRET=${OMICSBASE_AUTH_SECRET:?run install.sh or set OMICSBASE_AUTH_SECRET in .env}
-      - OMICSBASE_ENGINE_SECRET=${OMICSBASE_ENGINE_SECRET:-}
+      - OMICSBASE_ENGINE_SECRET=${OMICSBASE_ENGINE_SECRET:?run install.sh or set OMICSBASE_ENGINE_SECRET in .env}
       - EXPERIMENT_HUB_CACHE=/app/cache/ExperimentHub
       - ANNOTATION_HUB_CACHE=/app/cache/AnnotationHub
       # Your organisation's own methods in the book search: an index built with
@@ -237,6 +237,10 @@ services:
       - OMICSBASE_APP_URL=${OMICSBASE_URL:-http://localhost:3080}
     volumes:
       - ./reports-gate.Caddyfile:/etc/caddy/Caddyfile:ro
+    labels:
+      # Changes with the Caddyfile, so that an update starts Caddy again with the new rules
+      # (tests/test_deployment_files.py).
+      org.omicsbase.caddyfile: "267d0c4efa57"
 
   # --profile server: HTTPS at OMICSBASE_DOMAIN, with a certificate Caddy gets by itself. The
   # name must point at this machine, with ports 80, 443 and 8443 open: the app on 443,
@@ -257,6 +261,8 @@ services:
     volumes:
       - ./server.Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data/caddy:/data
+    labels:
+      org.omicsbase.caddyfile: "fc664dccc237"
 
   # --profile files: attached-file search. Embeddings go to the provider set in .env.
   vectordb:
@@ -278,8 +284,29 @@ services:
     restart: unless-stopped
     depends_on:
       - vectordb
-    env_file: .env
     environment:
+      # Only what it needs from .env, never the whole file: a name without a value is passed on
+      # when .env sets it.
+      - JWT_SECRET
+      - OPENAI_API_KEY
+      - RAG_OPENAI_API_KEY
+      - RAG_OPENAI_BASEURL
+      - RAG_OPENAI_PROXY
+      - RAG_AZURE_OPENAI_API_KEY
+      - RAG_AZURE_OPENAI_ENDPOINT
+      - RAG_AZURE_OPENAI_API_VERSION
+      - RAG_GOOGLE_API_KEY
+      - RAG_CHECK_EMBEDDING_CTX_LENGTH
+      - EMBEDDINGS_PROVIDER
+      - EMBEDDINGS_MODEL
+      - EMBEDDINGS_DIMENSIONS
+      - EMBEDDINGS_CHUNK_SIZE
+      - OLLAMA_BASE_URL
+      - HF_TOKEN
+      - CHUNK_SIZE
+      - CHUNK_OVERLAP
+      - COLLECTION_NAME
+      - PDF_EXTRACT_IMAGES
       - DB_HOST=vectordb
       - POSTGRES_DB=rag
       - POSTGRES_USER=rag

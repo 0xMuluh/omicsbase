@@ -47,52 +47,20 @@
     }
 
     handle /omics-engine/* {
-        @engine_status {
-            method GET
-            path_regexp ^/omics-engine/api/projects/[^/]+/status$
-        }
-
-        @engine_render {
-            method POST
-            path_regexp ^/omics-engine/api/projects/[^/]+/render$
-        }
-
-        @engine_site {
-            method GET HEAD
-            path_regexp ^/omics-engine/projects/[^/]+/_site(/.*)?$
-        }
-
+        # Note plots and tables, from the notes' engine on LUMI-K (fallback:
+        # reverse_proxy 127.0.0.1:8001). Nothing else on the engine is reachable from outside.
+        # A run can write an HTML or SVG file, so these are sandboxed like published reports.
         @engine_runs {
             method GET HEAD
             path_regexp ^/omics-engine/projects/[^/]+/runs/[^/]+(/.*)?$
         }
-
-
-        handle @engine_status {
-            uri strip_prefix /omics-engine
-            reverse_proxy 127.0.0.1:8001
-        }
-
-        handle @engine_render {
-            uri strip_prefix /omics-engine
-            reverse_proxy 127.0.0.1:8001
-        }
-
-        handle @engine_site {
-            uri strip_prefix /omics-engine
-            reverse_proxy 127.0.0.1:8001
-        }
-
-        # Note plots and tables come from the notes' engine on LUMI-K (fallback:
-        # reverse_proxy 127.0.0.1:8001). Reports' sites stay on the VM engine.
         handle @engine_runs {
+            header Content-Security-Policy "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"
             uri strip_prefix /omics-engine
             reverse_proxy https://omicsbase-engine-omicsbase-utu.apps.lumi-k.eu {
                 header_up Host {upstream_hostport}
             }
         }
-
-
         handle {
             respond "Not found" 404
         }
@@ -115,36 +83,66 @@
         # tunnel port and session key. Port and key headers from the browser are dropped first.
         # The Reports page calls its own route at /r/<route>/..., taken off after /check, so
         # reports open in several tabs keep their jobs. This /r/ is a Reports route on the Reports
-        # host, unrelated to /r/ on the app host above (published reports). Update this block before
-        # the router of the same commit: a newer router behind an older block locks every Roihu
-        # user out (its cookies do not match @roihu_job); this block with the older router works.
+        # host, unrelated to /r/ on the app host above (published reports). Update this block and
+        # then at once the router of the same commit: until then reports open without their styles,
+        # and a newer router behind an older block opens no report at all.
         @roihu_router path /roihu/open /roihu/close
         reverse_proxy @roihu_router 127.0.0.1:18095
-        @roihu_job header_regexp Cookie (^|;\s*)(__Host-roihu_route_[a-f0-9]{16}|roihu_route)=
-        route @roihu_job {
-            request_header -X-Roihu-Port
-            request_header -X-Session-API-Key
-            forward_auth 127.0.0.1:18095 {
-                uri /check
-                copy_headers X-Roihu-Port X-Session-API-Key
-                header_up -Upgrade
-                header_up -Connection
-            }
-            uri path_regexp ^/r/[a-f0-9]{16}(/|$) /
-            reverse_proxy 127.0.0.1:{http.request.header.X-Roihu-Port}
-        }
 
         # Without a Roihu session nothing sits behind this host. OmicsBase's pages call the
         # session's gateway cross-site; their pre-flight checks carry no cookies, so they are
         # answered here.
-        @preflight method OPTIONS
-        header @preflight Access-Control-Allow-Origin "https://{$OMICSBASE_APP_HOST}"
-        header @preflight Access-Control-Allow-Credentials true
-        header @preflight Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE"
-        header @preflight Access-Control-Allow-Headers "Authorization, Content-Type"
-        header @preflight Vary Origin
-        respond @preflight 204
-        respond "No Reports session is open in this browser." 404
+        @no_session {
+            not header_regexp Cookie (^|;\s*)(__Host-roihu_route_[a-f0-9]{16}|roihu_route)=
+            not path /roihu/files/*
+        }
+        route @no_session {
+            @preflight method OPTIONS
+            header @preflight Access-Control-Allow-Origin "https://{$OMICSBASE_APP_HOST}"
+            header @preflight Access-Control-Allow-Credentials true
+            header @preflight Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE"
+            header @preflight Access-Control-Allow-Headers "Authorization, Content-Type"
+            header @preflight Vary Origin
+            respond @preflight 204
+            respond "No Reports session is open in this browser." 404
+        }
+
+        # From here on the same rules as local/reports-gate.Caddyfile.
+        request_header -X-Roihu-Port
+        request_header -X-Session-API-Key
+        forward_auth 127.0.0.1:18095 {
+            uri /check
+            copy_headers X-Roihu-Port X-Session-API-Key
+            header_up -Upgrade
+            header_up -Connection
+        }
+        # Pages the agent wrote (a report, a file of its workspace) open at /roihu/files/<token>/...
+        # (roihu_router.py). Sandboxed as published reports are, they may not act as this host's
+        # page; the token is all their files need. The gateway's own two pages, the report viewer
+        # and the editor, need this host's address.
+        header /roihu/files/* {
+            Access-Control-Allow-Origin "*"
+            X-Content-Type-Options "nosniff"
+            Referrer-Policy "no-referrer"
+            defer
+        }
+        uri path_regexp ^/(r/[a-f0-9]{16}|roihu/files/[^/]+)(/|$) /
+        @written {
+            path /api/*
+            not path_regexp ^/api/omicsbase/(report|editor)/[^/]+/?$
+        }
+        header @written Content-Security-Policy "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"
+        reverse_proxy 127.0.0.1:{http.request.header.X-Roihu-Port} {
+            # The session key is all the session needs. The cookies also open the user's other
+            # sessions, so they stay here.
+            header_up -Cookie
+            # Browsers show no PDF in a sandbox, and a PDF's scripts never act as a page of this host.
+            @pdf header Content-Type application/pdf*
+            handle_response @pdf {
+                header -Content-Security-Policy
+                copy_response
+            }
+        }
     }
 }
 

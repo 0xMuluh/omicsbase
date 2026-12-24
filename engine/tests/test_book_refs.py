@@ -204,10 +204,10 @@ class MatchTests(unittest.TestCase):
         note = Path(self.temp.name) / "note1"
         run = note / "runs" / "cell_1"
         run.mkdir(parents=True)
-        self.assertIsNone(book_refs.book_refs_for_run(run, note, self.db))
+        self.assertIsNone(book_refs.book_refs_for_run(note, "runs/cell_1", self.db))
         (run / "calls.json").write_text(json.dumps({"calls": [call("addAlpha", "mia")], "attached": ["mia"]}))
         log_lookups(note, [{"book": "osca", "heading": "Diversity", "source_file": "inst/book/diversity.Rmd"}])
-        refs = book_refs.book_refs_for_run(run, note, self.db)
+        refs = book_refs.book_refs_for_run(note, "runs/cell_1", self.db)
         self.assertEqual(refs["shown"]["book"], "osca")
 
 

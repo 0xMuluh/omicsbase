@@ -61,7 +61,7 @@ class LiteratureTests(unittest.TestCase):
         for item in self.patches:
             item.start()
         self.note = Path(self.temp.name) / "note-1"
-        self.log = self.note / ".omicsbase" / literature.LOG_NAME
+        self.log = self.note / literature.LOG
 
     def tearDown(self):
         for item in reversed(self.patches):
