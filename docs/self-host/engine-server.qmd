@@ -30,7 +30,10 @@ done
 cp .env.example .env
 chmod 600 .env
 mkdir -p data/projects data/engine-cache
+chmod 2770 data/projects
 ```
+
+The last line closes the notes to the server's other accounts. If you set up the server without it, run it once in the `omicsbase-engine` folder.
 
 ## 2. Fill in the server's `.env` {#server-env}
 
@@ -155,7 +158,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Update the server when you update OmicsBase, so both run the same version. See [Updating and backups](updating.qmd).
+Update the server just before you update OmicsBase, so both run the same version. With an older engine, a copy of a shared note comes without its files. See [Updating and backups](updating.qmd).
 
 ## Go back to the engine on your machine {#go-back}
 

@@ -104,7 +104,7 @@ This runs the same Compose stack as production, with images you build yourself.
 
 2. Open `librechat/.env` in an editor.
 3. Set `UID` and `GID` to your ids. `id -u` and `id -g` print them.
-4. Give each of these a different random value: `JWT_SECRET`, `JWT_REFRESH_SECRET`, `ADMIN_PANEL_SESSION_SECRET`, `MEILI_MASTER_KEY`, `OMICSBASE_AUTH_SECRET` and `CREDS_KEY`. This command prints one value each time you run it:
+4. Give each of these a different random value: `JWT_SECRET`, `JWT_REFRESH_SECRET`, `ADMIN_PANEL_SESSION_SECRET`, `MEILI_MASTER_KEY`, `OMICSBASE_AUTH_SECRET`, `OMICSBASE_ENGINE_SECRET` and `CREDS_KEY`. This command prints one value each time you run it:
 
    ```bash
    openssl rand -hex 32

@@ -164,3 +164,25 @@ def test_a_session_container_answers_only_the_app_cross_origin(tmp_path, monkeyp
     assert ok.headers.get("access-control-allow-origin") == "https://omics.example.org"
     other = client.options("/api/omicsbase/session", headers={"Origin": "https://evil.utu.fi", **preflight})
     assert "access-control-allow-origin" not in other.headers
+
+
+def test_a_report_page_gets_a_stand_in_for_the_storage_a_browser_refuses_it(client, tmp_path):
+    """Its pages open with no address of their own, where reading localStorage is an error."""
+    site = tmp_path / REPORT / "_site"
+    site.mkdir(parents=True)
+    page = b'<!doctype html><html><head lang="en"><title>t\xe4\xff</title></head><body><header>x</header></body></html>'
+    (site / "index.html").write_bytes(page)
+    (site / "bare.htm").write_text("<p>no head</p>")
+    (site / "short.html").write_text("<!DOCTYPE html><title>t</title><p>x</p>")
+    (site / "quarto.js").write_text("'<head>'")
+    get = lambda path: client.get(f"/api/omicsbase/report/{REPORT}/{path}", headers=KEY)
+    res = get("site/index.html")
+    assert res.headers["content-type"] == "text/html; charset=utf-8"
+    top, rest = res.content.split(b"</script>")
+    assert top.startswith(b'<!doctype html><html><head lang="en"><script>') and b"localStorage" in top
+    assert rest == page.split(b'<head lang="en">')[1]
+    assert get("file/bare.htm").text.endswith("</script><p>no head</p>")
+    # A script before the doctype would switch the browser to its old layout rules.
+    assert get("file/short.html").text.startswith("<!DOCTYPE html><script>")
+    assert get("site/quarto.js").text == "'<head>'"
+    assert (site / "index.html").read_bytes() == page  # publishing adds its own

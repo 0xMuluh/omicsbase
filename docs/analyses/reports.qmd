@@ -13,7 +13,7 @@ OmicsBase writes reports in Quarto, either from a single note or, for a whole pr
 3. Tick **Include YAML frontmatter** if you want the title and settings at the top of the file.
 4. Type a **Filename** and click **Export**.
 
-The file has your questions as headings, the note's answers as text, and every R cell as a code chunk. Cells you later fixed or replaced are left out, so the file holds the version that worked. Open it in RStudio or another editor and render it with Quarto.
+The file has your questions as headings, the note's answers as text, and every R cell as a code chunk. Cells you later fixed or replaced are left out, so the file holds the version that worked. It takes the code each cell holds now, your own edits included. A cell whose code never ran to its end without an error is left out; an edit you have not run yet is included. Open it in RStudio or another editor and render it with Quarto.
 
 <!-- screenshot: note-export-quarto — the Export dialog with Type set to quarto (.qmd) and the Include YAML frontmatter box -->
 ![](../images/screens/note-export-quarto.webp){.screenshot fig-alt="The Export dialog with Type set to quarto (.qmd) and the Include YAML frontmatter box."}

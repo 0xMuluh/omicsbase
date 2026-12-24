@@ -16,6 +16,7 @@ always minimal. Only the standard library is imported, so the script runs with -
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import functools
 import logging
@@ -44,6 +45,10 @@ _ENV_DENIED = re.compile("SECRET|TOKEN|KEY|PASSWORD|KUBERNETES|_SERVICE_|_PORT",
 _VENV_PYTHON = "/opt/venv/bin/python"
 # Download caches the session may write to (shared between notes).
 _CACHE_VARS = ("EXPERIMENT_HUB_CACHE", "ANNOTATION_HUB_CACHE", "R_USER_CACHE_DIR", "XDG_CACHE_HOME")
+
+# HOME and TMPDIR are inside the session's own folder (note_kernel.KERNEL_DIR_REL), which a
+# copy of the note without its data leaves out.
+_SESSION_DIR = ".omicsbase/note-kernel"
 
 # Read-only: programs, libraries, R and its packages (/usr/local/lib/R in the image),
 # Quarto (/opt/quarto), configuration, certificates and DNS (/etc), the font cache.
@@ -190,13 +195,7 @@ def confined_command(folder: str, command: list[str]) -> tuple[list[str], dict[s
     """The argv and env that run command confined to folder (a note's, or a throwaway one),
     with a private HOME and TMPDIR inside it."""
     note = Path(folder).resolve()
-    # Inside the session's own folder (note_kernel.KERNEL_DIR_REL), which a copy of the
-    # note without its data leaves out.
-    session = note / ".omicsbase" / "note-kernel"
-    home, tmp = session / "home", session / "tmp"
-    home.mkdir(parents=True, exist_ok=True)
-    tmp.mkdir(parents=True, exist_ok=True)
-    env = session_env(home, tmp)
+    env = session_env(note / _SESSION_DIR / "home", note / _SESSION_DIR / "tmp")
 
     abi = 0 if MODE == "off" else landlock_abi()
     if not abi and MODE == "required":
@@ -212,9 +211,13 @@ def confined_command(folder: str, command: list[str]) -> tuple[list[str], dict[s
 
 def session_command(project_dir: str, command: list[str]) -> tuple[list[str], dict[str, str]]:
     """The argv and env that start the R session of the note in project_dir."""
+    # Not at the top: run as a script, this file finds only the standard library.
+    from engine.kernel import note_folder
+
     # A killed session leaves its temporary files behind. Only here: a Quarto render of
     # the note shares the folder and may run beside the session.
-    shutil.rmtree(Path(project_dir).resolve() / ".omicsbase" / "note-kernel" / "tmp", ignore_errors=True)
+    with contextlib.suppress(FileNotFoundError), note_folder.folder(project_dir, _SESSION_DIR) as session:
+        shutil.rmtree("tmp", ignore_errors=True, dir_fd=session)
     return confined_command(project_dir, command)
 
 
@@ -224,6 +227,9 @@ def main(args: list[str]) -> None:
         f.write("1000")
     if confine:
         _confine(folder)
+    # Made here, already confined, since a cell may have put a link in their place.
+    for name in ("HOME", "TMPDIR"):
+        os.makedirs(os.environ[name], exist_ok=True)
     os.execvp(command[0], command)
 
 

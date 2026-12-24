@@ -1,11 +1,12 @@
 """The files a cell saved in its note's folder, reported for download under the cell."""
+import errno
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from engine.kernel import executor
+from engine.kernel import executor, note_folder
 from engine.kernel.cell_files import cell_files as list_cell_files, snapshot
 
 BASE = "http://engine:8001"
@@ -87,6 +88,30 @@ class CellFilesTests(unittest.TestCase):
             if f"data/{path.name}" not in before.files:
                 os.utime(path, ns=(1_000_000_000, 1_000_000_000))
         self.assertEqual([f["path"] for f in self.files(before)["files"]], ["result.csv"])
+
+    def test_a_disk_error_ends_the_list_and_not_the_cell(self):
+        self.write("a.csv")
+
+        def walk(note, left_out):
+            yield "a.csv", (self.note / "a.csv").stat()
+            raise OSError(errno.EIO, "Input/output error")
+
+        with patch.object(note_folder, "walk", walk):
+            listed = snapshot(str(self.note))
+        self.assertEqual((list(listed.files), listed.complete), (["a.csv"], False))
+
+    def test_folders_are_listed_down_to_the_systems_limit_for_a_path(self):
+        name = "d" * 200
+        folder = os.open(self.note, os.O_RDONLY)
+        for _ in range(30):
+            os.mkdir(name, dir_fd=folder)
+            inner = os.open(name, os.O_RDONLY, dir_fd=folder)
+            os.close(folder)
+            folder = inner
+        os.close(folder)
+        # 20 of these names, with the "/" between them, fit in 4096 characters.
+        self.assertEqual(len(list(note_folder.walk(self.note))), 21)
+        self.assertTrue(snapshot(str(self.note)).complete)
 
 
 class ExecuteResultTests(unittest.TestCase):

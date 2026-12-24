@@ -20,14 +20,11 @@ sudo mkdir -p "${dirs[@]}"
 sudo chown -R "${UID_VALUE}:${GID_VALUE}" "${dirs[@]}"
 sudo chmod -R u+rwX "${dirs[@]}"
 
-# Engine, LibreChat, and OpenHands share analysis working copies.
-# OpenHands v1.x runs as non-root user (uid 10001). Grant full collaborative read/write permissions.
+# The engine and LibreChat share the notes' files, through their group and no one else.
+# File owners stay as they are; new files get the folder's group, those made by root too.
 sudo mkdir -p "$ROOT/projects"
-sudo chmod -R a+rwX "$ROOT/projects"
-
-OPENHANDS_DIR="${OPENHANDS_STATE_DIR:-$HOME/.openhands}"
-if [ -d "$OPENHANDS_DIR" ]; then
-  sudo chmod -R a+rwX "$OPENHANDS_DIR"
-fi
+sudo chgrp -R "$GID_VALUE" "$ROOT/projects"
+sudo chmod -R u+rwX,g+rwX,o= "$ROOT/projects"
+sudo find "$ROOT/projects" -type d -exec chmod g+s {} +
 
 echo "Runtime directories prepared."

@@ -4,6 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OmicsBase Report</title>
+  <script>
+    // Before the first paint; report.js applies the rest of the theme.
+    if (/omicsbase_theme=light/.test(document.cookie)) document.documentElement.className = 'light';
+  </script>
   <link rel="stylesheet" href="/api/omicsbase/assets/report.css">
 </head>
 <body>

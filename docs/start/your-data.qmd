@@ -66,7 +66,7 @@ To see everything in the folder, ask the agent: `Which files are in this note?`
 
 Each note works with the files in its own folder. To use a file in another note, upload it there too.
 
-When someone continues a note you shared, they get a copy of the note's folder. See [Share a note](share.qmd#what-is-copied).
+When someone continues a note you shared, they get a copy of it. You choose whether your files go with it. See [Share a note](share.qmd#what-is-copied).
 
 ## What the model sees of your files {#what-the-model-sees}
 

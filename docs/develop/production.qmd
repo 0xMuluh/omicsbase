@@ -89,6 +89,8 @@ docker compose --project-directory "$PWD/librechat" --env-file librechat/.env -p
 
 The LibreChat image is built on the VM. Several server files are not taken from the image: the override mounts them from the checkout in `librechat/` (see the `volumes` of `api` in `docker-compose.override.yml`). The image and the checkout must therefore be at the same fork commit.
 
+If the release also has a new [notes engine](#engine), roll that out first. With an older engine, a copy of a shared note comes without its files.
+
 1. Note the current image tag (`OMICSBASE_LIBRECHAT_IMAGE` in `librechat/.env`) and the current commit of the `librechat/` checkout. You need both to roll back.
 2. Export the new fork commit into a separate build folder, so the live checkout is never half-switched:
 
@@ -203,7 +205,12 @@ The router and the relay run as systemd services on the VM. The router keeps its
 
 ### Update the router {#roihu-router}
 
-The first update to a router with one cookie per route (December 2026) goes in this order: Caddy first, the router after. A newer router behind the older Caddy block locks every Roihu user out, because its cookies (`__Host-roihu_route_<route>`) do not match the older block, so Caddy never asks `/check`. The newer block with the older router works: it still matches the older `roihu_route` cookie, and nothing carries a `/r/<route>` prefix yet.
+The router and the Reports host block of the Caddyfile belong to the same commit. Update Caddy first and the router at once after:
+
+- With the newer block and the older router, sessions work, but report pages open without their styles.
+- A newer router behind an older block opens no report pages, because the older block does not know their address (`/roihu/files/<token>/…`). Behind a block from before December 2026 it locks every Roihu user out, because its cookies (`__Host-roihu_route_<route>`) do not match that block, so Caddy never asks `/check`.
+
+Roll out a Reports image of the same commit before both. On an older image, a report's light and dark switch does not work.
 
 1. Copy the Reports host block of `deployment/Caddyfile.production` from the same commit into place and reload Caddy.
 2. Copy the current router file to a backup next to it.

@@ -2,13 +2,16 @@
 # certificate for OMICSBASE_DOMAIN by itself; port 80 answers its check and redirects.
 
 {$OMICSBASE_DOMAIN} {
-	# Notes' plots, tables and report sites, and their renders. Everything else on the
-	# engine is for the app alone and stays unreachable from outside.
+	# Notes' plots and tables. Everything else on the engine is for the app alone and stays
+	# unreachable from outside. A run can write an HTML or SVG file, so these are sandboxed:
+	# its scripts cannot act as the signed-in user.
 	handle /omics-engine/* {
 		@engine {
-			path_regexp ^/omics-engine/(api/projects/[^/]+/(status|render)|projects/[^/]+/(_site|runs)(/.*)?)$
+			method GET HEAD
+			path_regexp ^/omics-engine/projects/[^/]+/runs/[^/]+(/.*)?$
 		}
 		handle @engine {
+			header Content-Security-Policy "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"
 			uri strip_prefix /omics-engine
 			reverse_proxy engine:8001
 		}

@@ -84,10 +84,11 @@ tar czf ~/omicsbase-backup.tgz --exclude=data/engine-cache data .env
 
 1. Stop OmicsBase: `cd ~/omicsbase && docker compose down`.
 2. Move the current `data/` and `.env` aside.
-3. Unpack the backup in the install folder:
+3. Unpack the backup in the install folder. The second line closes the folder to the computer's other accounts, which a backup of an older version leaves open:
 
    ```bash
    cd ~/omicsbase && tar xzf ~/omicsbase-backup.tgz
+   chmod 700 data
    ```
 
 4. Start OmicsBase: `docker compose up -d`.

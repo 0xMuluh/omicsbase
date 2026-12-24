@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import os
+import posixpath
 import time
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
@@ -43,7 +44,12 @@ def internal_caller(request):
 
 class ProjectAccess(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
-        parts = request.url.path.strip('/').split('/')
+        path = request.scope['path']
+        # The project is read from the address as sent, and its files are looked up after ".." and
+        # the like are worked out, so an address must be the same before and after that.
+        if posixpath.normpath(path).strip('/') != path.strip('/'):
+            return JSONResponse({'error': 'Invalid address'}, status_code=400)
+        parts = path.strip('/').split('/')
         # The notes tool connection (MCP) runs R, so it is LibreChat's alone.
         if parts[0] in ('sse', 'messages') and not internal_caller(request):
             return JSONResponse({'error': 'Unauthorized'}, status_code=401)

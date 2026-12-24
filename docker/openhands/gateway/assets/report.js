@@ -508,7 +508,11 @@
 
       const meta = document.createElement('div');
       meta.className = 'figure-meta';
-      meta.innerHTML = `<span>${fig.name}</span><span>${(fig.size / 1024).toFixed(1)} KB</span>`;
+      for (const text of [fig.name, `${(fig.size / 1024).toFixed(1)} KB`]) {
+        const span = document.createElement('span');
+        span.textContent = text;
+        meta.appendChild(span);
+      }
       info.appendChild(name);
       info.appendChild(meta);
 

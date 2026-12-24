@@ -70,7 +70,7 @@ def test_each_user_sees_only_their_own_report(gw):
     client, _ = gw
     for user in ("alice", "bob"):
         res = client.get(f"/api/omicsbase/report/{REPORT}/site/index.html", cookies=cookie(user))
-        assert res.text == f"{user}'s report"
+        assert res.text.endswith(f"</script>{user}'s report")
         tree = client.get("/api/omicsbase/editor/default/tree", cookies=cookie(user))
         assert "analysis.R" in tree.text
 

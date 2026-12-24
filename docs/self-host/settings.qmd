@@ -40,8 +40,8 @@ The installer fills these in with the output of `id -u` and `id -g`. Change them
 
 | Variable | What it protects |
 | --- | --- |
-| `OMICSBASE_AUTH_SECRET` | Signs the tickets that let your browser into the notes engine and Reports |
-| `OMICSBASE_ENGINE_SECRET` | Lets the app use the notes engine. Anyone holding it can run R on the engine. |
+| `OMICSBASE_AUTH_SECRET` | Signs the tickets that open Reports |
+| `OMICSBASE_ENGINE_SECRET` | Lets the app use the notes engine and your browser load notes' plots. Anyone holding it can run R on the engine. |
 | `OMICSBASE_LINK_SECRET` | Between the app and the service behind **Use my own computer** |
 | `MEILI_MASTER_KEY` | The search service |
 
@@ -142,6 +142,8 @@ cd ~/omicsbase && docker compose --profile files up -d
 ```
 
 The search data is kept in `data/vectordb/`.
+
+The file-search service gets only its own settings from `.env`. Their names are listed under `rag_api` in `docker-compose.yml`.
 
 ### Admin panel {#admin-panel}
 

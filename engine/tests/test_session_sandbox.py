@@ -84,6 +84,7 @@ class SessionSandboxTests(unittest.TestCase):
         self.assertTrue((self.note / "renamed.txt").exists())
         self.assertEqual(out["write_tmp"], "ok")
         self.assertEqual(out["tmpdir"], str(self.note.resolve() / ".omicsbase" / "note-kernel" / "tmp"))
+        self.assertTrue((self.note / ".omicsbase" / "note-kernel" / "home").is_dir())
         self.assertEqual(out["list_sibling"], "denied")
         self.assertEqual(out["read_sibling"], "denied")
         self.assertEqual(out["write_sibling"], "denied")
@@ -91,11 +92,49 @@ class SessionSandboxTests(unittest.TestCase):
         self.assertEqual(out["meminfo"], "ok")
         self.assertEqual(out["oom"], "1000")
 
+    @unittest.skipUnless(sandbox.landlock_abi(), "kernel without Landlock")
+    def test_session_cannot_hard_link_files_from_outside_its_note(self):
+        # engine/kernel/note_folder.py relies on it. The library is on the same disk and readable.
+        library = Path(self.temp.name) / "library"
+        library.mkdir()
+        (library / "code.R").write_text("1")
+        (self.note / "mine.txt").write_text("1")
+        code = ("import os, sys\n"
+                "print(len(open(sys.argv[1]).read()))\n"
+                "for i, path in enumerate(sys.argv[1:]):\n"
+                "    try: os.link(path, f'linked{i}'); print('linked')\n"
+                "    except OSError: print('refused')")
+        with patch.object(sandbox, "MODE", "required"), patch.dict(os.environ, {"R_LIBS_SITE": str(library)}):
+            argv, env = sandbox.session_command(
+                str(self.note), [PYTHON, "-I", "-c", code, str(library / "code.R"), str(self.sibling / "secret.txt"), "mine.txt"])
+        done = subprocess.run(argv, env=env, cwd=self.note, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.stdout.split(), ["1", "refused", "refused", "linked"], done.stderr)
+
     @unittest.skipUnless(sandbox.landlock_abi() >= 6, "Landlock without signal scoping")
     def test_session_cannot_signal_other_processes(self):
         out = self.run_child("required")
         self.assertEqual(out["signal_other"], "denied")
         self.assertIsNone(self.other.poll())
+
+    @unittest.skipUnless(sandbox.landlock_abi(), "kernel without Landlock")
+    def test_home_and_tmp_are_not_made_through_a_link(self):
+        (self.note / ".omicsbase").symlink_to(self.sibling)
+        with patch.object(sandbox, "MODE", "required"):
+            argv, env = sandbox.confined_command(str(self.note), ["/usr/bin/true"])
+        done = subprocess.run(argv, env=env, cwd=self.note, capture_output=True, text=True, timeout=30)
+        self.assertIn("PermissionError", done.stderr)
+        self.assertEqual(os.listdir(self.sibling), ["secret.txt"])
+
+    def test_confined_command_works_with_this_file_alone(self):
+        # The enterprise add-on's tests load it by its path, without the engine package.
+        code = ("import importlib.util, sys\n"
+                "spec = importlib.util.spec_from_file_location('sandbox', sys.argv[1])\n"
+                "module = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(module)\n"
+                "print(module.confined_command(sys.argv[2], ['true'])[0][-1])")
+        done = subprocess.run([PYTHON, "-I", "-c", code, sandbox.__file__, str(self.note)],
+                              cwd=self.temp.name, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.stdout.strip(), "true", done.stderr)
 
     def test_off_still_scrubs_the_environment(self):
         out = self.run_child("off")

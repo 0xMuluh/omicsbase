@@ -16,7 +16,7 @@ You can share a note with a link. Anyone who has the link can read the note, wit
    <!-- screenshot: share-menu — the open Chat options menu with Share highlighted -->
    ![](../images/screens/share-menu.webp){.screenshot fig-alt="The open Chat options menu with Share highlighted."}
 
-4. Choose whether to share the note's data. The switch **Include the note's files and data** is on at first. When it is on, viewers see the note's files, and people who continue the note get a copy of its data, so the code runs for them. When it is off, they get the code and results, but not the files you uploaded (see [What is copied](#what-is-copied)).
+4. Choose whether to share the note's data. The switch **Include the note's files and data** is on at first. When it is on, viewers see the note's files, and people who continue the note get a copy of its data, so the code runs for them. When it is off, they get the code and results, but not the note's files (see [What is copied](#what-is-copied)).
 5. Click **Create a shared link**.
    The link appears, with a QR code.
 6. Click **Copy link**.
@@ -53,7 +53,7 @@ Messages you add to the note after sharing stay private until you [update the li
 2. Click **Continue this note**.
    If you are not signed in, the sign-in page opens first. After you sign in, you come back to the note.
 3. A copy of the note opens in your account.
-   It has the messages, the R cells with their output, and the note's files.
+   It has the messages and the R cells with their output, and the note's files if they were shared.
 4. Type your next question in the message box and press **Enter**.
    The agent carries on from where the note ended.
 
@@ -63,8 +63,10 @@ The copy is yours. It is listed under **Note History** in your sidebar. What you
 
 When someone clicks **Continue this note** on your link, what they get depends on the switch **Include the note's files and data**:
 
-- **On:** a copy of everything in the note's folder, including the data files you uploaded and the note's saved R session. They can rerun the code and carry on straight away.
-- **Off:** the messages, the R code, the results and the figures, but not the files you uploaded or the saved R session. To rerun the code, they add the data themselves.
+- **On:** a copy of the note's folder, including the data files you uploaded and the note's saved R session. The record of the note's literature and book searches stays with you. They can rerun the code and carry on straight away.
+
+  If the note holds more than the messages they had open, such as cells or files the link does not show, or another version of a reply, they get only what belongs to those messages: the R code, the results, the figures, the data files attached to them and the files listed under their cells. A file that a later cell changed stays behind. So does the saved R session, so they rerun the cells to get the R objects back.
+- **Off:** the messages, the R code, the results and the figures, without files and without the saved R session. To rerun the code, they add the data themselves.
 
 To change the choice for a link you already made, open **Share** again, flip the switch and click **Update link**.
 

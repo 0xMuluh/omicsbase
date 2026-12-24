@@ -15,8 +15,10 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-LOOKUP_LOG_NAME = "knowledge-lookups.jsonl"
-STATE_DIR_NAME = ".omicsbase"
+from engine.kernel import note_folder
+
+# From the note's folder.
+LOOKUP_LOG = ".omicsbase/knowledge-lookups.jsonl"
 # Sections listed per function; the first ones are those rule 6 prefers.
 MAX_REFS_PER_FUNCTION = 10
 MAX_LOOKUP_RECORDS = 2000
@@ -166,10 +168,6 @@ def is_map_candidate(name: str, packages: Iterable[str] = ()) -> bool:
 
 # --- look-up log -----------------------------------------------------------------------------
 
-def lookup_log_path(note_dir: str | os.PathLike) -> Path:
-    return Path(note_dir) / STATE_DIR_NAME / LOOKUP_LOG_NAME
-
-
 def log_lookups(note_dir: str | os.PathLike, matches: Iterable[dict]) -> int:
     """Append the book sections a search returned to the note's look-up log."""
     records = [
@@ -184,28 +182,14 @@ def log_lookups(note_dir: str | os.PathLike, matches: Iterable[dict]) -> int:
     ]
     if not records:
         return 0
-    path = lookup_log_path(note_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write("".join(json.dumps(record) + "\n" for record in records))
+    with note_folder.open_to_append(note_dir, LOOKUP_LOG, make=True) as handle:
+        handle.write("".join(json.dumps(record) + "\n" for record in records).encode())
     return len(records)
 
 
 def read_lookups(note_dir: str | os.PathLike) -> list[dict]:
     """The note's most recent look-up records; empty when it has none."""
-    path = lookup_log_path(note_dir)
-    if not path.exists():
-        return []
-    records = []
-    with open(path, "r", encoding="utf-8", errors="ignore") as handle:
-        for line in handle.readlines()[-MAX_LOOKUP_RECORDS:]:
-            try:
-                record = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(record, dict):
-                records.append(record)
-    return records
+    return note_folder.read_json_lines(note_dir, LOOKUP_LOG)[-MAX_LOOKUP_RECORDS:]
 
 
 # --- matching --------------------------------------------------------------------------------
@@ -343,11 +327,11 @@ def match(calls: Any, db: Any, looked_up: Optional[Iterable[dict]] = None) -> Op
     }
 
 
-def book_refs_for_run(run_dir: str | os.PathLike, note_dir: str | os.PathLike, db: Any) -> Optional[dict]:
-    """`book_refs` for a finished run, from its calls.json; None when there is nothing to say."""
-    calls_path = Path(run_dir) / "calls.json"
-    if not calls_path.exists():
+def book_refs_for_run(note_dir: str | os.PathLike, run_dir: str, db: Any) -> Optional[dict]:
+    """`book_refs` for a finished run (run_dir is from the note's folder), from its calls.json;
+    None when there is nothing to say."""
+    try:
+        calls = json.loads(note_folder.read_text(note_dir, f"{run_dir}/calls.json"))
+    except FileNotFoundError:
         return None
-    with open(calls_path, "r", encoding="utf-8", errors="ignore") as handle:
-        calls = json.load(handle)
     return match(calls, db, read_lookups(note_dir))

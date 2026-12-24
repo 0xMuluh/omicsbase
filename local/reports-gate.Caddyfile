@@ -4,37 +4,66 @@
 # machine, or the user's own machine), and the request goes there. Reports open in several
 # tabs each keep their own route: the Reports page calls its session at /r/<route>/..., which
 # is taken off here once reports-link has checked it. Everything else is refused: there is no
-# Reports on this machine that a request without a route reaches.
+# Reports on this machine that a request without a route reaches. From request_header on, the
+# rules are those of the Reports host in deployment/Caddyfile.production.
 :3001 {
 	# One route block keeps these rules in the order written (Caddy sorts bare directives).
 	route {
 		@link_router path /roihu/open /roihu/close
 		reverse_proxy @link_router reports-link:18095
 
+		@unrouted {
+			not header_regexp Cookie (^|;\s*)(__Host-roihu_route_[a-f0-9]{16}|roihu_route)=
+			not path /roihu/files/*
+		}
+		route @unrouted {
+			# As in deployment/Caddyfile.production: the app calls Reports cross-site with its launch
+			# ticket, and the browser's pre-flight check carries no cookie, so it is answered here.
+			@preflight method OPTIONS
+			header @preflight Access-Control-Allow-Origin "{$OMICSBASE_APP_URL}"
+			header @preflight Access-Control-Allow-Credentials true
+			header @preflight Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE"
+			header @preflight Access-Control-Allow-Headers "Authorization, Content-Type"
+			header @preflight Vary Origin
+			respond @preflight 204
+			respond "Open Reports from your report in OmicsBase." 401
+		}
+
 		# Only reports-link may name a port or a session key.
 		request_header -X-Roihu-Port
 		request_header -X-Session-API-Key
-		@routed header_regexp Cookie (^|;\s*)(__Host-roihu_route_[a-f0-9]{16}|roihu_route)=
-		forward_auth @routed reports-link:18095 {
+		forward_auth reports-link:18095 {
 			uri /check
 			copy_headers X-Roihu-Port X-Session-API-Key
 			header_up -Upgrade
 			header_up -Connection
 		}
-		uri path_regexp ^/r/[a-f0-9]{16}(/|$) /
-		@machine header X-Roihu-Port *
-		reverse_proxy @machine reports-link:{http.request.header.X-Roihu-Port}
-
-		# As in deployment/Caddyfile.production: the app calls Reports cross-site with its launch
-		# ticket, and the browser's pre-flight check carries no cookie, so it is answered here.
-		@preflight method OPTIONS
-		header @preflight Access-Control-Allow-Origin "{$OMICSBASE_APP_URL}"
-		header @preflight Access-Control-Allow-Credentials true
-		header @preflight Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE"
-		header @preflight Access-Control-Allow-Headers "Authorization, Content-Type"
-		header @preflight Vary Origin
-		respond @preflight 204
-
-		respond "Open Reports from your report in OmicsBase." 401
+		# Pages the agent wrote (a report, a file of its workspace) open at /roihu/files/<token>/...
+		# (roihu_router.py). Sandboxed as published reports are, they may not act as this host's
+		# page; the token is all their files need. The gateway's own two pages, the report viewer
+		# and the editor, need this host's address.
+		header /roihu/files/* {
+			Access-Control-Allow-Origin "*"
+			X-Content-Type-Options "nosniff"
+			Referrer-Policy "no-referrer"
+			defer
+		}
+		uri path_regexp ^/(r/[a-f0-9]{16}|roihu/files/[^/]+)(/|$) /
+		@written {
+			path /api/*
+			not path_regexp ^/api/omicsbase/(report|editor)/[^/]+/?$
+		}
+		header @written Content-Security-Policy "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"
+		reverse_proxy reports-link:{http.request.header.X-Roihu-Port} {
+			# The session key is all the session needs. The cookies also open the user's other
+			# sessions, so they stay here.
+			header_up -Cookie
+			# Browsers show no PDF in a sandbox, and a PDF's scripts never act as a page of this host.
+			@pdf header Content-Type application/pdf*
+			handle_response @pdf {
+				header -Content-Security-Policy
+				copy_response
+			}
+		}
 	}
 }

@@ -5,12 +5,11 @@ and the result. The file outlives both, so a run's phase, console text and resul
 read without asking the engine that runs it.
 """
 import json
-import os
 import time
 import uuid
-from pathlib import Path
 
-from engine.kernel.note_kernel import CONSOLE_FILE_NAME, KERNEL_DIR_REL, _write_atomic
+from engine.kernel import note_folder
+from engine.kernel.note_kernel import CONSOLE_FILE_NAME, KERNEL_DIR_REL
 
 STATUS_PREFIX = "exec-"
 KEEP_SECONDS = 24 * 3600
@@ -28,22 +27,28 @@ INTERRUPTED = {
 }
 
 
-def _path(note_dir, execution_id):
-    return Path(note_dir) / KERNEL_DIR_REL / f"{STATUS_PREFIX}{execution_id}.json"
+def _read_file(note_dir, name):
+    """The record in a status file. A cell can write there too, so anything else counts as none."""
+    try:
+        record = json.loads(note_folder.read_text(note_dir, f"{KERNEL_DIR_REL}/{name}"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return record if isinstance(record, dict) else None
 
 
 def read(note_dir, execution_id):
-    try:
-        return json.loads(_path(note_dir, execution_id).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return _read_file(note_dir, f"{STATUS_PREFIX}{execution_id}.json")
 
 
 def _write(note_dir, execution_id, record):
-    path = _path(note_dir, execution_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _write_atomic(path, json.dumps(record))
+    note_folder.write_text(note_dir, f"{KERNEL_DIR_REL}/{STATUS_PREFIX}{execution_id}.json",
+                           json.dumps(record), make=True)
     return record
+
+
+def _files(note_dir):
+    return {name: found for name, found in note_folder.files(note_dir, KERNEL_DIR_REL).items()
+            if name.startswith(STATUS_PREFIX)}
 
 
 def _enter(record, phase):
@@ -85,25 +90,16 @@ def reporter(note_dir, execution_id):
 
 def active_runs(note_dir):
     """How many of the note's runs its own engine has not finished."""
-    count = 0
-    for path in (Path(note_dir) / KERNEL_DIR_REL).glob(f"{STATUS_PREFIX}*.json"):
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not record.get("done") and record.get("phase") in POD_PHASES:
-            count += 1
-    return count
+    records = (_read_file(note_dir, name) for name in _files(note_dir) if name.endswith(".json"))
+    return sum(1 for record in records
+               if record and not record.get("done") and record.get("phase") in POD_PHASES)
 
 
 def remove_old(note_dir):
     cutoff = time.time() - KEEP_SECONDS
-    for path in (Path(note_dir) / KERNEL_DIR_REL).glob(f"{STATUS_PREFIX}*"):
-        try:
-            if path.stat().st_mtime < cutoff:
-                path.unlink()
-        except OSError:
-            pass
+    for name, found in _files(note_dir).items():
+        if found.st_mtime < cutoff:
+            note_folder.remove(note_dir, f"{KERNEL_DIR_REL}/{name}")
 
 
 def read_output(note_dir, record, offset):
@@ -111,7 +107,7 @@ def read_output(note_dir, record, offset):
     if not record.get("run_dir"):
         return "", offset
     try:
-        with open(os.path.join(note_dir, record["run_dir"], CONSOLE_FILE_NAME), "rb") as f:
+        with note_folder.open_file(note_dir, f"{record['run_dir']}/{CONSOLE_FILE_NAME}") as f:
             f.seek(offset)
             chunk = f.read(OUTPUT_CHUNK_BYTES)
     except OSError:
