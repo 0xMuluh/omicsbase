@@ -143,6 +143,17 @@ class SessionSandboxTests(unittest.TestCase):
         self.assertEqual(out["list_sibling"], "ok")
         self.assertEqual(out["oom"], "1000")
 
+    def test_an_interrupt_reaches_a_session_whose_engine_ignores_it(self):
+        # As an engine or a test run does that a script started in the background.
+        with patch.object(sandbox, "MODE", "off"):
+            argv, env = sandbox.session_command(str(self.note), ["/bin/sh", "-c", "kill -INT $$"])
+        before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            done = subprocess.run(argv, env=env, cwd=self.note, capture_output=True, text=True, timeout=30)
+        finally:
+            signal.signal(signal.SIGINT, before)
+        self.assertEqual(done.returncode, -signal.SIGINT, done.stderr)
+
     def test_required_fails_without_landlock(self):
         with patch.object(sandbox, "landlock_abi", return_value=0), patch.object(sandbox, "MODE", "required"):
             with self.assertRaisesRegex(sandbox.SandboxUnavailable, "no Landlock"):

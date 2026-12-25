@@ -19,6 +19,8 @@ services:
       - R_USER_CACHE_DIR=/app/cache/R
       # R in notes from several people: never without the note-folder sandbox.
       - NOTE_SANDBOX=${NOTE_SANDBOX:-required}
+      # Seconds R gets to stop a cancelled or overdue cell before it is killed.
+      - NOTE_INTERRUPT_WAIT_SECONDS=${NOTE_INTERRUPT_WAIT_SECONDS:-5}
       - BASE_URL=https://${ENGINE_DOMAIN:?set ENGINE_DOMAIN in .env}
       - OMICSBASE_ENGINE_SECRET=${OMICSBASE_ENGINE_SECRET:?copy OMICSBASE_ENGINE_SECRET from the install's .env}
       - EXPERIMENT_HUB_CACHE=/app/cache/ExperimentHub

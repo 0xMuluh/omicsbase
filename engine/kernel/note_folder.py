@@ -171,10 +171,12 @@ def info(note, rel) -> os.stat_result | None:
     return found if stat.S_ISREG(found.st_mode) else None
 
 
-def remove(note, rel) -> None:
-    """Remove the file rel, or the link in its place; nothing when it is gone."""
+def remove(note, rel) -> bool:
+    """Remove the file rel, or the link in its place; False when it is gone."""
     with skip_lost(), _place(note, rel) as (fd, name):
         os.unlink(name, dir_fd=fd)
+        return True
+    return False
 
 
 def _entries(note, rel) -> Iterator[tuple[str, os.stat_result]]:

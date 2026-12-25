@@ -11,6 +11,7 @@ import fcntl
 import json
 import logging
 import os
+import signal
 import subprocess
 import threading
 import time
@@ -45,6 +46,9 @@ REAP_INTERVAL_SECONDS = 60
 # A new R session gets this long to start and restore its saved objects; the cell's own
 # time limit counts from when R begins to run it.
 R_START_SECONDS = int(os.environ.get("NOTE_R_START_SECONDS", "300"))
+# A cell that is cancelled or out of time is interrupted first, which keeps its session. R gets
+# this long to stop it, and is killed after that.
+INTERRUPT_WAIT_SECONDS = float(os.environ.get("NOTE_INTERRUPT_WAIT_SECONDS", "5"))
 # Console text one cell may write to disk.
 CONSOLE_MAX_BYTES = int(os.environ.get("NOTE_CONSOLE_MAX_BYTES", str(5_000_000)))
 # After a cell that ran this long the session is saved, so a failing worker loses little, if
@@ -56,6 +60,11 @@ SAVE_AFTER_CELL_MAX_BYTES = int(float(os.environ.get("NOTE_SAVE_AFTER_CELL_MAX_M
 OUT_OF_MEMORY_MESSAGE = (
     "The note's R session ran out of memory (limit {limit}) and was restarted. Objects created "
     "since it was last saved are gone; rerun the earlier cells, with less data in memory."
+)
+# What an MCP client is told when its cell was interrupted: the cell may have changed objects in
+# part. OmicsBase words this itself, from the result's session_kept.
+SESSION_KEPT_MESSAGE = (
+    "Objects from earlier cells are still there. Check any objects this cell was changing."
 )
 
 WORKSPACE_RELATIVE_PATH = Path(".omicsbase") / "note-kernel" / "workspace.RData"
@@ -382,6 +391,17 @@ rm(.note_search)
   invisible(NULL)
 }}
 
+# Runs the cell, the only code an interrupt may stop.
+.note_interruptible <- function(expr) withCallingHandlers(
+  allowInterrupts({{
+    # Stops here if the interrupt came while the cell was prepared: R looks for one only now
+    # and then, and a short cell could end first.
+    Sys.sleep(0)
+    expr
+  }}),
+  # evaluate() may still hold text the cell has printed.
+  interrupt = function(e) tryCatch(evaluate::flush_console(), error = function(e) NULL))
+
 .note_run <- function(run_dir, source) {{
   run_dir <- file.path(.note_root, run_dir)
   .note_state$plots_dir <- file.path(run_dir, 'plots')
@@ -393,11 +413,15 @@ rm(.note_search)
   .note_state$widgets <- 0L
   .note_state$bytes <- 0
   .note_state$truncated <- FALSE
+  .note_state$interrupted <- FALSE
   .note_state$capture_plots <- {capture_plots}
   .note_state$quiet <- {quiet}
   dir.create(.note_state$plots_dir, showWarnings = FALSE, recursive = TRUE)
   dir.create(.note_state$tables_dir, showWarnings = FALSE, recursive = TRUE)
   dir.create(.note_state$widgets_dir, showWarnings = FALSE, recursive = TRUE)
+  # Drops an interrupt that came too late for the cell before. Once the console file exists,
+  # an interrupt is meant for this cell.
+  tryCatch(allowInterrupts(Sys.sleep(0)), interrupt = function(e) NULL)
   file.create(file.path(run_dir, {console_name_q}))
   file.create(file.path(run_dir, {events_name_q}))
   .note_state$con <- file(file.path(run_dir, {console_name_q}), open = 'a')
@@ -421,7 +445,7 @@ rm(.note_search)
       .note_emit('error', content = conditionMessage(.note_source))
     }} else {{
       # The cell stops at its first error rather than running on with stale objects.
-      evaluate::evaluate(.note_source, envir = .GlobalEnv, stop_on_error = 1L,
+      .note_interruptible(evaluate::evaluate(.note_source, envir = .GlobalEnv, stop_on_error = 1L,
         output_handler = evaluate::new_output_handler(
           text = function(x) .note_text(x),
           message = function(cond) {{
@@ -464,9 +488,14 @@ rm(.note_search)
             invisible(NULL)
           }}
         )
-      )
+      ))
       .note_evaluated <- TRUE
     }}
+  }}, interrupt = function(e) {{
+    .note_state$interrupted <- TRUE
+    # Without these, a cell that interrupts itself would count as finished without an error.
+    .note_log('The cell was interrupted.\n')
+    .note_emit('error', content = 'The cell was interrupted.')
   }}, finally = {{
     # Every cell starts in the note's folder, where its data/ and earlier outputs are.
     if (!identical(getwd(), .note_root)) tryCatch({{
@@ -504,13 +533,19 @@ rm(.note_search)
 }}
 
 .note_request_file <- file.path(.note_root, {request_q})
+.note_taken_file <- paste0(.note_request_file, '.taken')
 .note_done_dir <- file.path(.note_root, {done_dir_q})
-repeat {{
-  Sys.sleep({poll_interval})
+# An interrupt that reaches the top level ends R, so interrupts are suspended except while a
+# cell's code runs.
+suspendInterrupts(repeat {{
+  # Sys.sleep() lets an interrupt through even now; one that came too late for its cell ends here.
+  tryCatch(Sys.sleep({poll_interval}), interrupt = function(e) NULL)
   if (!file.exists(.note_request_file)) next
-  .note_req <- tryCatch(jsonlite::fromJSON(.note_request_file), error = function(e) NULL)
+  # Renamed before it is read: the engine can withdraw a request only until R has taken it.
+  if (!suppressWarnings(file.rename(.note_request_file, .note_taken_file))) next
+  .note_req <- tryCatch(jsonlite::fromJSON(.note_taken_file), error = function(e) NULL)
+  file.remove(.note_taken_file)
   if (is.null(.note_req) || is.null(.note_req$id)) next
-  file.remove(.note_request_file)
   .note_id <- .note_req$id
   if (isTRUE(.note_req$shutdown)) {{
     .note_save()
@@ -519,10 +554,13 @@ repeat {{
   .note_t_cell <- proc.time()
   tryCatch(.note_run(.note_req$run_dir, .note_req$source),
     error = function(e) base::cat('[note] kernel request failed:', conditionMessage(e), '\n'))
-  tryCatch(
-    base::writeLines(jsonlite::toJSON(list(id = .note_id, status = 'ok'), auto_unbox = TRUE),
-      file.path(.note_done_dir, paste0({done_prefix_q}, .note_id, '.json'))),
-    error = function(e) NULL)
+  .note_done <- file.path(.note_done_dir, paste0({done_prefix_q}, .note_id, '.json'))
+  # Renamed into place, so the engine never reads it half written.
+  tryCatch({{
+    base::writeLines(jsonlite::toJSON(list(id = .note_id, status = 'ok',
+      interrupted = isTRUE(.note_state$interrupted)), auto_unbox = TRUE), paste0(.note_done, '.tmp'))
+    file.rename(paste0(.note_done, '.tmp'), .note_done)
+  }}, error = function(e) NULL)
   # After the cell has answered: the request asks for this only while the saved workspace is small.
   if (!is.null(.note_req$save_after_seconds) &&
       (proc.time() - .note_t_cell)[['elapsed']] >= .note_req$save_after_seconds &&
@@ -530,7 +568,7 @@ repeat {{
         function(n) as.numeric(object.size(get(n, envir = .GlobalEnv))), 0)) <= {save_max_bytes},
         error = function(e) FALSE))
     .note_save()
-}}
+}})
 }})
 """
 
@@ -561,11 +599,19 @@ def build_kernel_script(
     )
 
 
-class KernelCancelled(Exception):
+class CellStopped(Exception):
+    """The cell was stopped before its end. session_kept: its R session, with its objects, lives on."""
+
+    def __init__(self, message: str, session_kept: bool = False):
+        super().__init__(message)
+        self.session_kept = session_kept
+
+
+class KernelCancelled(CellStopped):
     pass
 
 
-class KernelTimeout(Exception):
+class KernelTimeout(CellStopped):
     pass
 
 
@@ -582,7 +628,8 @@ class KernelOutOfMemory(Exception):
 
 
 class KernelHandle:
-    __slots__ = ("project_dir", "pid", "proc", "started_at", "last_used", "out_of_memory")
+    __slots__ = ("project_dir", "pid", "proc", "started_at", "last_used", "ran_cell",
+                 "out_of_memory")
 
     def __init__(self, project_dir: str, pid: int, proc: subprocess.Popen | None = None):
         now = time.time()
@@ -592,6 +639,9 @@ class KernelHandle:
         self.proc = proc
         self.started_at = now
         self.last_used = now
+        # Whether it has run a cell, so killing it can lose objects. Not known, so assumed, of a
+        # session this process did not start.
+        self.ran_cell = proc is None
         # The memory limit, once the watchdog has stopped the session for passing it.
         self.out_of_memory: str | None = None
 
@@ -653,7 +703,9 @@ def _read_done(project_dir: str, request_id: str) -> dict[str, Any] | None:
         payload = json.loads(note_folder.read_text(project_dir, marker))
     except OSError:
         return None
-    except ValueError:  # R is still writing it
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):  # not R's own, which appears whole
         payload = {"status": "ok"}
     note_folder.remove(project_dir, marker)
     return payload
@@ -744,7 +796,8 @@ def request_cell(
     cancel_check: Callable[[], bool] | None = None,
     on_phase: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
-    """Send one cell to the kernel and wait for its done marker."""
+    """Send one cell to the kernel and wait for its done marker. A cell that is cancelled or out
+    of time is interrupted once; R is killed when that does not stop it in time."""
     note_folder.write_text(
         handle.project_dir, _kernel_file(REQUEST_FILE_NAME),
         json.dumps({"id": request_id, "run_dir": run_dir_rel, "source": source,
@@ -756,32 +809,58 @@ def request_cell(
     console = f"{run_dir_rel}/{CONSOLE_FILE_NAME}"
     running = False
     deadline = time.monotonic() + R_START_SECONDS
+    stop: CellStopped | None = None
+    interrupted = False
 
-    while time.monotonic() < deadline:
-        if cancel_check and cancel_check():
-            kill_kernel(handle)
-            raise KernelCancelled("Cell execution cancelled")
+    while True:
         if not running and note_folder.info(handle.project_dir, console) is not None:
             running = True
-            deadline = time.monotonic() + max(1, int(timeout_seconds)) + 5
+            if stop is None:
+                deadline = time.monotonic() + max(1, int(timeout_seconds)) + 5
             if on_phase:
                 on_phase("running")
         done = _read_done(handle.project_dir, request_id)
         if done is not None:
             handle.last_used = time.time()
-            return done
+            handle.ran_cell = True
+            if not (stop and done.get("interrupted")):
+                return done
+            # The session may have been killed since, such as for its memory.
+            if _alive(handle):
+                stop.session_kept = True
+                raise stop
         if not _alive(handle):
             with _registry_lock:
                 _kernels.pop(handle.project_dir, None)
             if handle.out_of_memory:
                 raise KernelOutOfMemory(OUT_OF_MEMORY_MESSAGE.format(limit=handle.out_of_memory))
-            raise KernelDied("The R kernel process died")
+            raise stop or KernelDied("The R kernel process died")
+        if stop is None:
+            if cancel_check and cancel_check():
+                stop = KernelCancelled("Cell execution cancelled")
+            elif time.monotonic() >= deadline:
+                stop = KernelTimeout("Cell execution exceeded its timeout" if running
+                                     else f"R did not start within {R_START_SECONDS} seconds")
+            if stop:
+                deadline = time.monotonic() + INTERRUPT_WAIT_SECONDS
+                if not running:
+                    # Withdrawn, so that neither R nor the note's next session runs it later.
+                    withdrawn = note_folder.remove(handle.project_dir, _kernel_file(REQUEST_FILE_NAME))
+                    if isinstance(stop, KernelTimeout) or not handle.ran_cell:
+                        break  # R does not answer, or is starting and has nothing to lose
+                    if withdrawn:
+                        raise KernelCancelled("Cell execution cancelled before it began", session_kept=True)
+        elif time.monotonic() >= deadline:
+            break
+        # Not before R has begun the cell, when it would drop the interrupt, and only once: a
+        # second one could stop the cell's own cleaning up.
+        if stop and running and not interrupted:
+            interrupt_kernel(handle)
+            interrupted = True
         time.sleep(POLL_INTERVAL)
 
     kill_kernel(handle)
-    if not running:
-        raise KernelTimeout(f"R did not start within {R_START_SECONDS} seconds")
-    raise KernelTimeout("Cell execution exceeded its timeout")
+    raise stop
 
 
 def shutdown_kernel(handle: KernelHandle, wait_seconds: float = SHUTDOWN_WAIT_SECONDS) -> None:
@@ -802,6 +881,14 @@ def shutdown_kernel(handle: KernelHandle, wait_seconds: float = SHUTDOWN_WAIT_SE
         logger.warning("note kernel could not be asked to save scope=%s: %s", handle.project_dir, err)
     finally:
         kill_kernel(handle)
+
+
+def interrupt_kernel(handle: KernelHandle) -> None:
+    """Ask R to stop its cell, as Ctrl+C does. Only R itself: it shares the engine's process group."""
+    try:
+        os.kill(handle.pid, signal.SIGINT)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def kill_kernel(handle: KernelHandle) -> None:

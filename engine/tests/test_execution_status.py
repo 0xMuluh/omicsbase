@@ -188,7 +188,15 @@ class ExecutionStatusTests(unittest.TestCase):
             self.assertTrue(done["result"]["cancelled"])
             self.assertFalse(done["cancel_requested"])
             self.post(execution_id="d" * 24)
-            self.assertEqual(seen["timeout"], server.CELL_TIMEOUT_SECONDS + note_kernel.R_START_SECONDS + 60)
+            self.assertEqual(seen["timeout"], server.CELL_TIMEOUT_SECONDS + note_kernel.R_START_SECONDS
+                             + note_kernel.INTERRUPT_WAIT_SECONDS + 60)
+
+    def test_an_mcp_client_is_told_when_a_stopped_cell_kept_its_session(self):
+        for kept in (True, False):
+            result = {"success": False, "timed_out": True, "session_kept": kept, "markdown": "Timed out"}
+            with self.subTest(kept=kept), patch.object(server, "_run_cell", return_value=result):
+                text = server._execute_agent_cell("1", "note")
+            self.assertEqual(text, f"Timed out\n\n{note_kernel.SESSION_KEPT_MESSAGE}" if kept else "Timed out")
 
     def test_status_files_older_than_a_day_go_when_a_cell_starts(self):
         self.record("e" * 24, phase="done", done=True)

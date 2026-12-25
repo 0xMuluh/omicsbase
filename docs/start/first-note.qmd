@@ -152,7 +152,7 @@ A cell stops after 10 minutes of R time, whether you or the agent runs it; see [
 ## Stop the agent {#stop}
 
 - **To stop the agent's reply:** while it works, the send button turns into a stop button (**Stop generating**). Click it.
-- **To stop one R cell:** while the cell is **Queued** or **Running**, click the square button on the cell (**Cancel execution**). The cell says **Cancelling…**, then **Cancelled**. R is restarted; see [After a timeout or a cancel](cells.qmd#after-stop).
+- **To stop one R cell:** while the cell is **Queued** or **Running**, click the square button on the cell (**Cancel execution**). The cell says **Cancelling…**, then **Cancelled**. Objects from earlier cells are usually still there; see [After a timeout or a cancel](cells.qmd#after-stop).
 
 ## Next steps
 

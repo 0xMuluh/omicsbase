@@ -105,6 +105,7 @@ def execute_note_cell(
         return {
             "success": False,
             "cancelled": True,
+            "session_kept": e.session_kept,
             "error": str(e),
             "stdout": f"[Kernel Cancelled]: {str(e)}",
             "markdown": f"**Cancelled:**\n```\n{str(e)}\n```",
@@ -116,6 +117,7 @@ def execute_note_cell(
         return {
             "success": False,
             "timed_out": True,
+            "session_kept": e.session_kept,
             "error": str(e),
             "stdout": f"[Kernel Timeout]: {str(e)}",
             "markdown": f"**Timed out:**\n```\n{str(e)}\n```",
