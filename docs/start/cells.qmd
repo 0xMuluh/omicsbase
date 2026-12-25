@@ -40,9 +40,9 @@ A cell can use **10 minutes of R time**.
 
 When the 10 minutes are over, the cell stops and says:
 
-> Stopped after 10:00. R was restarted, so objects made since the session was last saved are gone. Run the earlier cells again to recreate them.
+> Stopped after 10:00. Objects from earlier cells are still there. Check any objects this cell was changing.
 
-See [After a timeout or a cancel](#after-stop) for what that means.
+If R could not stop the cell, the message says that R was restarted. See [After a timeout or a cancel](#after-stop) for what that means.
 
 If a step needs more than 10 minutes, ask the agent to split it into smaller steps or to use a smaller part of the data. For long jobs, use [Reports on Roihu](reports-roihu.qmd).
 
@@ -53,13 +53,27 @@ If a step needs more than 10 minutes, ask the agent to split it into smaller ste
 2. The cell says **Cancelling…**
 3. The cell stops and says:
 
-   > Cancelled. R was restarted, so objects made since the session was last saved are gone. Run the earlier cells again to recreate them.
+   > Cancelled. Objects from earlier cells are still there. Check any objects this cell was changing.
+
+   If R could not stop the cell, the message says that R was restarted. See [After a timeout or a cancel](#after-stop).
 
    A cell that was still waiting says **Cancelled. The cell did not run.** One that R had just finished says **Cancelled, but R had already finished the cell, so nothing was lost.**
 
 ## After a timeout or a cancel {#after-stop}
 
-To stop a running cell, OmicsBase restarts the note's R. It saves the note's R objects from time to time, and after a restart R loads the saved objects again. Objects made after the last save are gone.
+OmicsBase asks R to stop the cell. What you see next depends on whether R does so within 5 seconds.
+
+### Objects from earlier cells are still there {#session-kept}
+
+R stopped the cell and keeps running. Everything your earlier cells made is still there, and so is the text the cell printed before it stopped.
+
+The stopped cell may have changed an object only in part. If it was changing an object from an earlier cell, look at that object before you use it, or run the cell that made it again.
+
+### R was restarted {#session-restarted}
+
+> Cancelled. R was restarted, so objects made since the session was last saved are gone. Run the earlier cells again to recreate them.
+
+Some steps cannot be interrupted, such as a program started with `system()` or a long calculation in compiled code. If R has not stopped after 5 seconds, OmicsBase restarts it. It saves the note's R objects from time to time, and after a restart R loads the saved objects again. Objects made after the last save are gone.
 
 What to do:
 

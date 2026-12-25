@@ -94,6 +94,11 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(self.kube.pods[pod_name("b")]["manifest"]["metadata"]["labels"],
                          {RUNNER_LABEL: "true", NOTE_LABEL: "true"})
 
+    def test_a_workers_answer_is_passed_on_whole(self):
+        answer = {"success": False, "timed_out": True, "session_kept": True}
+        self.workers.forward = lambda *args: answer
+        self.assertEqual(self.cell("a"), answer)
+
     def test_full_worker_starts_another_and_notes_stay_where_they_are(self):
         self.cell("a")
         self.cell("b")

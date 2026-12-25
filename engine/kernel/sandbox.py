@@ -23,6 +23,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import sys
 from pathlib import Path
 
@@ -230,6 +231,9 @@ def main(args: list[str]) -> None:
     # Made here, already confined, since a cell may have put a link in their place.
     for name in ("HOME", "TMPDIR"):
         os.makedirs(os.environ[name], exist_ok=True)
+    # R keeps ignoring an interrupt that was ignored at its start, as it is in a background job,
+    # and could then not be asked to stop a cell.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
     os.execvp(command[0], command)
 
 

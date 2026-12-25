@@ -142,6 +142,8 @@ services:
       # auto: R is confined to its note's folder where the kernel offers Landlock;
       # required: R does not start without it.
       - NOTE_SANDBOX=${NOTE_SANDBOX:-auto}
+      # Seconds R gets to stop a cancelled or overdue cell before it is killed.
+      - NOTE_INTERRUPT_WAIT_SECONDS=${NOTE_INTERRUPT_WAIT_SECONDS:-5}
       # Where browsers fetch notes' plots and tables.
       - BASE_URL=${OMICSBASE_ENGINE_PUBLIC_URL:-http://localhost:8001}
       - DOMAIN_CLIENT=${OMICSBASE_URL:-http://localhost:3080}

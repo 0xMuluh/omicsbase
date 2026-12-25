@@ -102,6 +102,11 @@ class NotePodTests(unittest.TestCase):
         self.assertEqual([f[1] for f in self.forwarded], ["a", "a"])
         self.assertEqual(self.forwarded[0][2], "secret")
 
+    def test_a_pods_answer_is_passed_on_whole(self):
+        answer = {"success": False, "cancelled": True, "session_kept": True}
+        self.pods.forward = lambda *args: answer
+        self.assertEqual(self.cell("a"), answer)
+
     def test_note_pod_is_the_gateway_pod_serving_one_note_with_its_own_limits(self):
         self.cell("a")
         manifest = self.kube.pods[pod_name("a")]["manifest"]

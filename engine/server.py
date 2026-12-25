@@ -25,8 +25,9 @@ from engine.kernel import cell_files, cell_status, note_folder, session_memory
 from engine.kernel.executor import execute_note_cell
 from engine.kernel.sandbox import confined_command
 from engine.kernel.note_kernel import (
-    DONE_PREFIX, EXECUTE_LOCK_NAME, KERNEL_DIR_REL, PID_FILE_NAME, REQUEST_FILE_NAME, R_START_SECONDS,
-    START_LOCK_NAME, WORKSPACE_BAD_SUFFIX, kill_note_kernel, save_all_kernels, start_reaper,
+    DONE_PREFIX, EXECUTE_LOCK_NAME, INTERRUPT_WAIT_SECONDS, KERNEL_DIR_REL, PID_FILE_NAME,
+    REQUEST_FILE_NAME, R_START_SECONDS, SESSION_KEPT_MESSAGE, START_LOCK_NAME, WORKSPACE_BAD_SUFFIX,
+    kill_note_kernel, save_all_kernels, start_reaper,
 )
 from engine.knowledge.book_refs import LOOKUP_LOG, log_lookups
 from engine.knowledge.search import search_bioc_knowledge
@@ -208,7 +209,8 @@ def _execute_agent_cell(code, thread_id):
         result = _run_cell(code, thread_id, CELL_TIMEOUT_SECONDS)
     except Exception as exc:
         return f"Execution failed: {exc}"
-    return result.get("markdown", "")
+    markdown = result.get("markdown", "")
+    return f"{markdown}\n\n{SESSION_KEPT_MESSAGE}" if result.get("session_kept") else markdown
 
 
 _NOTE_ID = re.compile(r"[A-Za-z0-9_-]+")
@@ -252,7 +254,8 @@ def _run_cell(code, thread_id, timeout_seconds, execution_id=None, wait=True, la
                    "timeout_seconds": timeout_seconds, "language": language, "user_id": user_id}
         report("starting_pod")
         result = note_pods.run_cell(
-            thread_id, payload, timeout_seconds + R_START_SECONDS + 60 if wait else None,
+            thread_id, payload,
+            timeout_seconds + R_START_SECONDS + INTERRUPT_WAIT_SECONDS + 60 if wait else None,
             on_phase=report, cancelled=lambda: bool(execution_id) and cancelled(),
         )
         if result.get("cancelled"):
@@ -812,8 +815,8 @@ app.add_route("/api/sessions", handle_sessions, methods=["GET"])
 # A live session's process and lock files, and unreadable saved sessions; a copied note
 # starts a session of its own.
 _SESSION_RUNTIME_FILES = shutil.ignore_patterns(
-    PID_FILE_NAME, START_LOCK_NAME, EXECUTE_LOCK_NAME, REQUEST_FILE_NAME, f"{DONE_PREFIX}*", "*.flag",
-    f"{cell_status.STATUS_PREFIX}*", f"*{WORKSPACE_BAD_SUFFIX}*",
+    PID_FILE_NAME, START_LOCK_NAME, EXECUTE_LOCK_NAME, REQUEST_FILE_NAME, f"{REQUEST_FILE_NAME}.taken",
+    f"{DONE_PREFIX}*", "*.flag", f"{cell_status.STATUS_PREFIX}*", f"*{WORKSPACE_BAD_SUFFIX}*",
 )
 
 

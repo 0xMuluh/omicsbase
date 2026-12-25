@@ -70,6 +70,7 @@ On **omicsbase.utu.fi**, notes run on CSC's LUMI-K, a Kubernetes platform.
 - A watchdog in each worker stops a session that holds more than `NOTE_SESSION_MEMORY_LIMIT`. The note is told that it ran out of memory.
 - A note whose session passed `NOTE_HEAVY_SESSION_MEMORY`, or was stopped by the watchdog, is *heavy*. Its next session runs in a pod of its own, sized by `NOTE_POD_*`, with at most `NOTE_HEAVY_PODS` at once. The gateway keeps this mark in memory, so it is lost when the gateway restarts.
 - A session is saved when it stops. It is also saved after any cell that ran 5 seconds or more, unless its saved workspace is larger than `NOTE_SAVE_AFTER_CELL_MAX_MB`. A failing worker then loses little.
+- A cell that is cancelled or reaches its time limit is interrupted, as with Ctrl+C, and its session goes on (`session_kept` in the result). If R has not stopped the cell after `NOTE_INTERRUPT_WAIT_SECONDS` (5), the session is killed; the next cell restores the last save.
 - A NetworkPolicy lets workers and note pods take connections only from the gateway. They can reach only DNS and the internet, not the gateway, each other or the VM.
 - With `NOTE_RUNNER=pods` (`engine/note_pods.py`), every live note gets a pod of its own instead, with `NOTE_MAX_SESSIONS` pods at most. When a note is idle, its pod saves the R session to the shared volume and is deleted. The next cell starts a new pod, which restores the session.
 - The VM keeps its own engine container as a fallback.

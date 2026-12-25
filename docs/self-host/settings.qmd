@@ -63,8 +63,9 @@ The app also generates its own sign-in keys on first start. It keeps them in `da
 | --- | --- | --- |
 | `ENGINE_URL` | not set: the engine on this machine | The HTTPS address of a notes engine on a server |
 | `NOTE_SANDBOX` | `auto` | `auto` keeps each note's R inside its own folder where the Linux kernel offers Landlock (5.13 or newer); `required` refuses to start R without it |
+| `NOTE_INTERRUPT_WAIT_SECONDS` | `5` | How many seconds R gets to stop a cell that was cancelled or reached its time limit. If it has not stopped by then, R is restarted and objects made since the last save are lost. |
 
-Set it to run notes' R on a bigger machine. See [Notes engine on a server](engine-server.qmd).
+Set `ENGINE_URL` to run notes' R on a bigger machine. See [Notes engine on a server](engine-server.qmd).
 
 ## Your own methods in the book search {#own-sources}
 
