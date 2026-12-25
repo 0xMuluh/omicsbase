@@ -28,16 +28,16 @@ RUN /usr/bin/python3 -m venv /opt/agent-venv \
     && /opt/agent-venv/bin/pip install --no-cache-dir \
     openhands-agent-server==1.73.1 \
     openhands-tools==1.73.1 \
-    openhands-automation==2.1.0 \
+    openhands-automation==2.4.0 \
     fastapi uvicorn httpx pyjwt PyYAML \
     && printf '#!/usr/bin/env bash\nexec /opt/agent-venv/bin/python -m openhands.agent_server "$@"\n' > /usr/local/bin/openhands-agent-server \
     && chmod +x /usr/local/bin/openhands-agent-server
 
 # 3. Pull in Agent Canvas assets and static server scripts from the upstream image; step 4
 # replaces the frontend with the build from the submodule.
-COPY --from=ghcr.io/openhands/agent-canvas:1.57.0 /opt/agent-canvas /opt/agent-canvas
+COPY --from=ghcr.io/openhands/agent-canvas:1.60.0 /opt/agent-canvas /opt/agent-canvas
 # feature-policy.mjs reads ../config/features.json relative to itself.
-COPY --from=ghcr.io/openhands/agent-canvas:1.57.0 /opt/config /opt/config
+COPY --from=ghcr.io/openhands/agent-canvas:1.60.0 /opt/config /opt/config
 
 # 4. Copy our customized frontend build, gateway, and entrypoint
 COPY frontend/ /opt/agent-canvas/frontend/

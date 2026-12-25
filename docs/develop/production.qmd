@@ -239,7 +239,61 @@ Roll out a Reports image of the same commit before both. On an older image, a re
 
 2. Set `ROIHU_IMAGE_TAG=<tag>` in `librechat/.env` and recreate `api`.
 
-Each CSC project gets the new image on its first launch after the change. The old image files stay in the projects' `images/` folders.
+Each CSC project gets the new image on its first launch after the change. The project's `images/` folder keeps the new image file and the one before it; older ones are removed.
+
+### Go back to an older Reports image {#reports-automations}
+
+The automation service keeps its automations and their run history in an SQLite database in each report's agent home, `.openhands/automation/automations.db`. A newer image converts it at its first start, and an older image cannot open it after that. The older image then starts up to a minute later and shows no automations; the rest of the report is not affected.
+
+| OpenHands version in the tag | `openhands-automation` | Database revision |
+| --- | --- | --- |
+| v1.57.0 | 2.1.0 | 052 |
+| v1.60.0 | 2.4.0 | 054 |
+
+Revision 053 adds the column `all_hands_mode` to `automations`. Revision 054 adds the table `factory_page_card_options` and moves the card options there from `factory_pages`. No automation or run is removed.
+
+Going back means putting back the copy from before the update. Automations made or changed since then, and their run history, are then only in the newer database, which the steps below keep in `after-<image>/`. Set `ROIHU_IMAGE_TAG` back first, and stop the sessions.
+
+**On Roihu** the copy is made for you: `deployment/roihu/reports.sbatch` copies the database to `before-<image>/`, next to it, the first time a home starts on an image. The commands below put back the newest copy that the older image can open, also after several newer images in a row. Only the user can read their folder, so each user runs this on a Roihu login node, with their project number and the image they leave filled in:
+
+```bash
+cd /scratch/project_<number>/omicsbase-reports/users/$USER
+new=omicsbase-reports_<newer tag>   # the image to leave
+keep=052                            # the older image's revision
+rev() { python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("select version_num from alembic_version").fetchone()[0])' "$1"; }
+for a in sessions/*/home/.openhands/automation home/.openhands/automation; do
+  [ -f "$a/automations.db" ] && [[ $(rev "$a/automations.db") > $keep ]] || continue
+  mkdir "$a/after-$new" && mv "$a"/automations.db* "$a/after-$new/" || continue
+  for b in $(ls -dt "$a"/before-*[0-9] 2>/dev/null); do   # the newest copy first
+    if [[ $(rev "$b/automations.db") > $keep ]]; then
+      mv "$b" "$a/after-$new/"   # already converted when it was copied
+    else
+      mv "$b"/automations.db* "$a/" && rmdir "$b"
+      break
+    fi
+  done
+done
+```
+
+A report first opened on the newer image has no older copy, and starts with no automations.
+
+**On a user's own computer** nothing makes the copy. All its reports share one database, in the Docker volume `omicsbase-reports`. Before the update, on that computer:
+
+```bash
+docker stop omicsbase-reports
+docker run --rm --entrypoint sh -v omicsbase-reports:/home/openhands ghcr.io/0xmuluh/omicsbase-reports:<old tag> \
+  -c 'cd /home/openhands/.openhands/automation && mkdir before-update && cp -a automations.db* before-update/'
+```
+
+To go back, choose **Disconnect** in Reports, remove the container and put the copy back, then pair again with the older image:
+
+```bash
+docker stop omicsbase-reports && docker rm omicsbase-reports
+docker run --rm --entrypoint sh -v omicsbase-reports:/home/openhands ghcr.io/0xmuluh/omicsbase-reports:<old tag> \
+  -c 'cd /home/openhands/.openhands/automation && mkdir after-update && mv automations.db* after-update/ && mv before-update/automations.db* . && rmdir before-update'
+```
+
+**On a local or server install** the databases are in `data/report-sessions/<user>/<report>/home/`, and nothing makes the copy either. The [backup](../self-host/updating.qmd#backup) holds them.
 
 ## Search engines {#seo}
 
@@ -290,7 +344,7 @@ To go back:
 | The Caddyfile | Restore the backup and run `sudo systemctl reload caddy`. |
 | The router | Restore the backup and run `sudo systemctl restart roihu-router`. |
 | The engine on LUMI-K | Set the previous image in `engine.yaml` and apply it, or switch notes to the VM engine (see [Switch notes between LUMI-K and the VM](#engine-switch)). |
-| The Reports image | Set `ROIHU_IMAGE_TAG` back and recreate `api`. |
+| The Reports image | Set `ROIHU_IMAGE_TAG` back and recreate `api`. If the newer image had a newer automations database, put the older one back too (see [Go back to an older Reports image](#reports-automations)). |
 
 After any change or rollback, check:
 

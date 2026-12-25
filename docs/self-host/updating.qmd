@@ -48,6 +48,12 @@ curl -fsSL https://raw.githubusercontent.com/0xMuluh/omicsbase/main/install.sh |
 
 If you run notes on a server, set the same version in the server's `.env`. See [Notes engine on a server](engine-server.qmd#update).
 
+### Go back to an older version {#go-back}
+
+Make a [backup](#backup) before you update if you may want to go back. A newer version can convert the automations of each report you open, and an older version cannot read them afterwards. The report itself still opens.
+
+To go back, [restore](#restore) that backup without starting OmicsBase, then run the install command with the older version [pinned](#pin). Notes, files and reports changed since the backup stay only in the `data/` folder you moved aside.
+
 ## Back up {#backup}
 
 Your data and settings are in two places in the install folder:
