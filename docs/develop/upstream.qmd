@@ -35,7 +35,7 @@ git diff --stat upstream/main...HEAD
 The same for OpenHands, against the release we merged last:
 
 ```bash
-git diff --stat v1.53.0...HEAD
+git diff --stat v1.60.0...HEAD
 ```
 
 ## Before you start {#prepare}
@@ -131,7 +131,9 @@ Then update the versions that the images name, in the omicsbase repository:
 1. In `docker/openhands/Dockerfile`, set the Agent Canvas image tag in the `COPY --from=ghcr.io/openhands/agent-canvas:…` line.
 2. In the same file, set the versions of `openhands-agent-server`, `openhands-tools` and `openhands-automation` to the ones that release uses.
 3. In `deployment/roihu/Dockerfile`, set `CANVAS_IMAGE` to the same Agent Canvas tag, and `BASE_IMAGE` to the matching `omicsbase-openhands` tag.
-4. Build the image (see [Test OpenHands](#test-openhands)). If `patch_entrypoint.py` or `roihu_entrypoint.py` stops the build, find the moved line in upstream's `entrypoint.sh` and update the anchor in the script.
+4. When `openhands-automation` changes, compare the last file in `migrations/versions` of [its repository](https://github.com/OpenHands/automation) at the old and the new version. A new file there means that the new image converts each report's automations database when it starts, and the old image cannot open it afterwards. Update the revision in [Go back to an older Reports image](production.qmd#reports-automations).
+5. Leave `ROIHU_IMAGE_TAG` in `deployment/docker-compose.override.yml` and `local/docker-compose.yml` as it is. It names a published image, so it changes only after the new image is pushed (see [Roll out a new Reports image](production.qmd#roihu-image)).
+6. Build the image (see [Test OpenHands](#test-openhands)). If `patch_entrypoint.py` or `roihu_entrypoint.py` stops the build, find the moved line in upstream's `entrypoint.sh` and update the anchor in the script.
 
 ## Move the submodule pointer {#pointer}
 
