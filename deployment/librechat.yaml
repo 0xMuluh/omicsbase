@@ -424,6 +424,7 @@ modelSpecs:
     - name: "gpt-6-luna-openai"
       label: "GPT-6 Luna"
       webSearch: true
+      skills: true
       iconURL: "openai"
       description: "Default for University of Turku sign-in"
       default: true
@@ -437,6 +438,7 @@ modelSpecs:
     - name: "deepseek-v4-1-flash"
       label: "DeepSeek V4.1 Flash"
       webSearch: true
+      skills: true
       iconURL: "openrouter"
       description: "Default for Google sign-in; DeepSeek V4.1 Flash, 1M context"
       preset:
@@ -448,6 +450,7 @@ modelSpecs:
     - name: "gemini-4-neon"
       label: "Gemini 4 Neon"
       webSearch: true
+      skills: true
       iconURL: "google"
       description: "Google Gemini 4 Neon, 1M context"
       preset:
