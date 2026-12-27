@@ -328,6 +328,70 @@ You need Quarto 1.11 or later, `gh`, `rsync`, and SSH access to the VM.
 
 Set `OMICSBASE_SSH_KEY` to choose a key file. The script rebuilds the changelog, renders with the `publish` profile and stops if `llms.txt` is missing. It replaces the top level of `/docs/` and keeps the release copies. The release copies have no `sitemap.xml`, `robots.txt` or `llms.txt`, so the docs sitemap lists only the current docs.
 
+## Back up the notes {#backup}
+
+`scripts/backup_notes.sh` makes one encrypted file per run in `~/notes-backup` on the VM. It holds:
+
+- the `LibreChat` database: accounts, notes, conversations and settings
+- the file-search database (`vectordb`)
+- `librechat/uploads`, `librechat/images` and the published reports
+
+It keeps the newest copy of each of the last 14 days and 8 weeks, and removes only files it made itself. A copy is about 130 MB and takes about half a minute.
+
+Not in the copy:
+
+- **The notes' own files**, on the LUMI-K volume and, for older notes, in `projects/` on the VM. They are too large for this script.
+- **`librechat/.env`, `certs/`, the Caddyfile and the state of the Roihu router.** They hold secrets, so keep them in a private place. Without the `CREDS_KEY` and `CREDS_IV` of `.env`, the API keys users saved cannot be read after a restore.
+- **Meilisearch.** It can be rebuilt from MongoDB: run `npm run reset-meili-sync` in the LibreChat container and restart it.
+
+### Switch it on {#backup-on}
+
+1. On your own computer, make a key pair and keep the private key and its passphrase in a password manager. Without them no copy can be opened.
+
+   ```bash
+   gpg --quick-gen-key "OmicsBase backup" default default never
+   gpg --armor --export "OmicsBase backup" > backup-key.asc
+   ```
+
+2. Copy only `backup-key.asc`, the public key, to `~/notes-backup/backup-key.asc` on the VM.
+3. To also copy the files to a place outside the VM, write the target in `~/notes-backup/settings`. Without one, the copies are lost with the VM.
+
+   ```bash
+   COPY_TO=rclone:<remote>:<path>        # or rsync:<user>@<host>:<path>/
+   ```
+
+   For `rclone:`, install and set up rclone on the VM first. The script never removes anything there, so set a time limit on that side.
+
+4. Run `scripts/backup_notes.sh` once by hand. The line it prints must start with the time and `OK`.
+5. Add it to cron with `crontab -e`:
+
+   ```text
+   30 2 * * * /srv/omicsbase/omicsbase/scripts/backup_notes.sh > /dev/null 2>&1
+   ```
+
+Each run adds one line to `~/notes-backup/backup.log` and to the system log (`journalctl -t notes-backup`). `scripts/backup_notes.sh --check` prints `OLD` and ends with exit code 1 when the newest copy is older than 36 hours. The exit codes are at the top of the script.
+
+### Restore {#restore}
+
+1. On the VM, make an empty folder that only you can read: `mkdir -m 700 ~/restore`.
+2. On the computer with the private key, unpack the copy into it:
+
+   ```bash
+   gpg --decrypt omicsbase-notes-<time>.tar.gpg | ssh <user>@<host> 'tar -x -C ~/restore'
+   ```
+
+3. On the VM, put the database into a MongoDB container whose `LibreChat` database is empty. The script refuses any other, and compares the document counts at the end:
+
+   ```bash
+   scripts/restore_notes.sh ~/restore <container>
+   ```
+
+   Try it in a new container first. For production, stop `api` and give `chat-mongodb` an empty data folder; keep the old one.
+
+4. Unpack the files into an empty folder and copy back what is missing: `tar -xzf ~/restore/files.tar.gz -C <empty folder>`. The paths in it start at `/srv/omicsbase`.
+5. Put the file-search database back with `pg_restore --clean --if-exists` from `~/restore/vectors.pgdump`, in the `vectordb` container.
+6. Remove `~/restore`. It holds everyone's notes in readable form.
+
 ## Roll back {#rollback}
 
 Prepare the way back before every change:
