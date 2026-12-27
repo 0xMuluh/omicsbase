@@ -86,6 +86,7 @@ services:
       nofile: 64000
 
   rag_api:
+    image: registry.librechat.ai/librechat-ai/librechat-rag-api-dev-lite:v0.10.0@sha256:903293fec42f214ecfd2f5ef927c2fb6c0e6c09ddbe4edfe6499a6fd510be72e
     # LibreChat's file gives it all of .env.
     env_file: !reset []
     environment:
