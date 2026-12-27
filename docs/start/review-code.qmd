@@ -1,0 +1,48 @@
+---
+title: "Review code"
+description: "Ask for a review of the scripts in a public GitHub repository, read the comments beside the code, mark them, and copy the review."
+---
+
+The agent can review the analysis scripts of a public GitHub repository. The scripts open beside the note, with each comment under the lines it is about.
+
+You do not need to [connect GitHub](github.qmd). Nothing is posted there.
+
+## Ask for a review {#ask}
+
+1. Open a note, or start one with **New note** in the sidebar.
+2. Give the address of the repository and ask for a review of its code. For example:
+
+   ```
+   Review the code of https://github.com/<owner>/<repository>
+   ```
+
+3. When the review appears in the reply, click **Open review**.
+   The scripts open beside the note. The number after a file name is the number of comments in it.
+
+The agent reads the scripts but does not run them. Check a comment before you act on it or send it to someone.
+
+## The comments {#comments}
+
+Each comment has one of these labels:
+
+- **Fix**: something in the code that should change.
+- **Check**: something a person should look at.
+- **Better with mia**: a step that mia or a related package does in a better way.
+- **Not in mia yet**: something the code does that mia cannot do.
+
+Some comments have code under **Suggested**, to put in place of the lines above it. Comments on the repository as a whole are under **Whole repository**.
+
+## Mark and change the comments {#mark}
+
+- Mark a comment as **Right**, **Wrong** or **Not worth saying**.
+- Edit or remove a comment. A removed comment can be put back with **Undo**.
+- Click **Add comment** to write your own.
+- Click **Copy review** to copy the review as text, for example into an email or a GitHub issue. The copy has every comment you did not remove, also those marked **Wrong**, and it does not show your marks.
+
+If you [share the note](share.qmd), viewers can read the review. They do not see your marks or the comments you removed.
+
+## Limits {#limits}
+
+- Only public repositories on GitHub.
+- Scripts in R, R Markdown, Quarto, Sweave, Python, shell, Julia, Snakemake and Nextflow.
+- At most 60 scripts, each up to 300 KB. Files that were left out are listed under **Whole repository**, with the reason.

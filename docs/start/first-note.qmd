@@ -162,4 +162,5 @@ A cell stops after 10 minutes of R time, whether you or the agent runs it; see [
 - [What a cell shows](cells.qmd)
 - [Skills and artifacts](skills.qmd)
 - [Connect GitHub](github.qmd)
+- [Review code](review-code.qmd)
 - [Prompts to try for each kind of data](../analyses/index.qmd)
