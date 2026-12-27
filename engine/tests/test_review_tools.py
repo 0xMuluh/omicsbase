@@ -49,8 +49,10 @@ class ReviewToolTests(unittest.TestCase):
         self.assertNotIn("enum", fields["type"])
         for name in ("type", "title", "why"):
             self.assertIn("Required", fields[name]["description"])
-        for name in ("fix", "mia", "check", "gap"):
+        for name in ("fix", "mia", "bioc", "check", "gap"):
             self.assertIn(f"{name}: ", fields["type"]["description"])
+        for name in ("path", "from_line", "to_line", "quote"):
+            self.assertIn("Required for fix, mia and bioc", fields[name]["description"])
         for name in ("from_line", "to_line"):
             self.assertEqual([option["type"] for option in fields[name]["anyOf"]], ["integer", "string", "null"])
 
