@@ -15,7 +15,11 @@ mongo() { docker exec "$container" mongosh LibreChat --quiet --eval "$1"; }
   { echo "LibreChat in $container is not empty; nothing restored" >&2; exit 1; }
 
 docker exec -i "$container" mongorestore --archive --gzip --nsInclude 'LibreChat.*' \
-  --stopOnError --quiet < "$copy/mongo.archive.gz"
+  --stopOnError < "$copy/mongo.archive.gz" 2> "$copy/restore.log" || {
+  tail -n 5 "$copy/restore.log" >&2
+  echo "The restore stopped half way. Start again with an empty database; all messages are in $copy/restore.log" >&2
+  exit 1
+}
 
 if diff "$copy/counts.tsv" <(mongo 'db.getCollectionInfos({type: "collection"}).forEach(c =>
     print(c.name + "\t" + db.getCollection(c.name).countDocuments({})))' | LC_ALL=C sort); then
