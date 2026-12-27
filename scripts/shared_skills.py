@@ -27,7 +27,7 @@ def fetch(target, sources=SOURCES, host='https://github.com/'):
             for name in wanted:
                 if not (skills / name / 'SKILL.md').is_file():
                     raise SystemExit(f'{source["repository"]} has no skill {name} at {source["commit"]}')
-                shutil.copytree(skills / name, Path(target, name))
+                shutil.copytree(skills / name, Path(target, name), dirs_exist_ok=True)
                 shutil.copy(Path(folder, 'LICENSE'), Path(target, name, 'LICENSE'))
                 names.append(name)
     return names

@@ -47,6 +47,13 @@ def test_all_skills_of_a_repository(tmp_path, repository):
     assert (tmp_path / "skill/one/LICENSE").read_text() == "MIT\n"
 
 
+def test_downloading_again_replaces_the_files(tmp_path, repository):
+    fetch(tmp_path, repository[1], "all")
+    (tmp_path / "skill/one/SKILL.md").write_text("old\n")
+    fetch(tmp_path, repository[1], "all")
+    assert "name: one" in (tmp_path / "skill/one/SKILL.md").read_text()
+
+
 def test_only_the_named_skills(tmp_path, repository):
     assert fetch(tmp_path, repository[1], ["two"]) == ["two"]
     assert not (tmp_path / "skill/one").exists()
