@@ -44,9 +44,12 @@ The model reaches the engine's tools through **MCP** (Model Context Protocol). T
    | `r_help` | Returns the help page of a function, for the installed package version. |
    | `list_datasets` | Lists the example datasets of an installed package. |
    | `read_cell` | Returns one cell of the note, with the code before it, its choices and its output, for the cell check. |
+   | `start_code_review` | Reads the scripts of a public GitHub repository and stores them with the note for a code review. |
+   | `read_review_file` | Returns numbered lines of one file of a code review. |
+   | `add_review_comments` | Saves comments on the lines of a code review. |
    | `search_literature` | Searches Europe PMC for papers to compare a result with. |
 
-5. For `execute_r_cell`, LibreChat does the work itself: it saves the cell, sends the code to the engine's `/api/execute` endpoint, and saves the result.
+5. For `execute_r_cell`, LibreChat does the work itself: it saves the cell, sends the code to the engine's `/api/execute` endpoint, and saves the result. It also answers `read_cell` and the three code review tools itself, from what it keeps with the note.
 6. The engine writes plots and tables into the note's folder, under `runs/`. The result lists them as `plots` (URLs) and `tables` (URL, size and a preview).
 
    The result also lists, as `files`, the files the cell itself saved in the note's folder, such as a `write.csv()` table, a `ggsave()` figure or a `saveRDS()` object. An entry looks like `{"path": "results/alpha.csv", "bytes": 1234, "url": "…/projects/<note>/results/alpha.csv"}`, with the path relative to the note's folder and the URL percent-encoded.
