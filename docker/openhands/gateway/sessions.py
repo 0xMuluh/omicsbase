@@ -205,16 +205,16 @@ async def ensure_llm_settings():
                     ("openai-astra", {"model": "openai/gpt-6-astra", "api_key": okey}),
                 ])
 
-            # Anthropic
+            # Anthropic. Fable 5.x, Opus and Sonnet 5.5 and 5.6 and Haiku 5.5 are left out: once
+            # OpenHands shortens a long conversation, Claude can refuse the next request
+            # (OpenHands/software-agent-sdk#7457).
             akey = os.environ.get("ANTHROPIC_API_KEY")
             if _is_valid(akey):
                 profiles_to_ensure.extend([
-                    ("anthropic-claude-fable-5.1", {"model": "anthropic/claude-fable-5-1", "api_key": akey}),
                     ("anthropic-claude-opus-5", {"model": "anthropic/claude-opus-5", "api_key": akey}),
                     ("anthropic-claude-sonnet-5", {"model": "anthropic/claude-sonnet-5", "api_key": akey}),
-                    ("anthropic-claude-sonnet-4", {"model": "anthropic/claude-sonnet-4-20250514", "api_key": akey}),
                     ("anthropic-claude-haiku-4.5", {"model": "anthropic/claude-haiku-4-5", "api_key": akey}),
-                    ("anthropic-claude", {"model": "anthropic/claude-fable-5-1", "api_key": akey}),
+                    ("anthropic-claude", {"model": "anthropic/claude-sonnet-5", "api_key": akey}),
                 ])
 
             # Groq

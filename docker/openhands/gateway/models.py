@@ -191,7 +191,7 @@ def lent_secrets(provider: ACPProviderInfo, saved: dict) -> dict:
 # of models there. The models are those of ensure_llm_settings (sessions.py).
 LENT_PROFILE = "omicsbase-provided"
 LENT_MODELS = {
-    "anthropic": ("anthropic/claude-fable-5-1", "/anthropic", "/v1/models"),
+    "anthropic": ("anthropic/claude-sonnet-5", "/anthropic", "/v1/models"),
     "openai": ("openai/gpt-6-astra", "/openai/v1", "/models"),
     "gemini": ("gemini/gemini-3.8-flash", "/gemini/v1beta", "/models"),
 }

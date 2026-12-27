@@ -518,7 +518,7 @@ def test_a_key_in_the_environment_still_fills_only_its_own_name(start, monkeypat
 
 # Default OpenHands.
 
-def lent_llm(gateway, model="anthropic/claude-fable-5-1", path="/anthropic"):
+def lent_llm(gateway, model="anthropic/claude-sonnet-5", path="/anthropic"):
     return {"model": model, "base_url": f"{gateway.url}/models{path}", "api_key": LENT}
 
 
@@ -582,7 +582,7 @@ def test_a_lent_profile_that_is_out_of_date_is_refreshed(gateway, agent, active,
     assert agent.llm == agent.profiles["omicsbase-provided" if active else "mine"]
 
 
-@pytest.mark.parametrize("model", ["anthropic/claude-sonnet-5", "mistral/mistral-large"])
+@pytest.mark.parametrize("model", ["anthropic/claude-opus-5", "mistral/mistral-large"])
 def test_a_lent_profile_of_a_provider_the_install_does_not_have_gets_another(gateway, agent, install, model):
     install.has = {"openai"}
     agent.save("omicsbase-provided", active=True, **lent_llm(gateway, model))
@@ -593,7 +593,7 @@ def test_a_lent_profile_of_a_provider_the_install_does_not_have_gets_another(gat
 
 @pytest.mark.parametrize("failing", [{"anthropic"}, {"anthropic", "openai", "gemini"}])
 def test_a_lent_profile_stays_when_its_provider_gives_no_answer(gateway, agent, install, failing):
-    chosen = lent_llm(gateway, model="anthropic/claude-sonnet-5")
+    chosen = lent_llm(gateway, model="anthropic/claude-opus-5")
     agent.save("omicsbase-provided", active=True, **chosen)
     agents = {"default": {"llm_profile_ref": "omicsbase-provided", "available_llm_profile_refs": None}}
     agent.agents = {name: dict(profile) for name, profile in agents.items()}
@@ -624,7 +624,7 @@ def test_a_key_of_ones_own_in_the_lent_profile_stays(start, agent):
     assert agent.profiles == {"omicsbase-provided": typed} and agent.llm == typed
 
 
-@pytest.mark.parametrize("model", ["anthropic/claude-sonnet-5", "claude-sonnet-5"])
+@pytest.mark.parametrize("model", ["anthropic/claude-opus-5", "claude-opus-5"])
 def test_another_model_chosen_in_the_lent_profile_is_kept(gateway, agent, model):
     chosen = lent_llm(gateway, model)
     agent.save("omicsbase-provided", active=True, **chosen)
