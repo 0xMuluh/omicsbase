@@ -156,7 +156,13 @@ Use the same Docker context for building and starting; `default` is the Docker e
    ```
 
 2. In `librechat/.env`, set `OMICSBASE_LIBRECHAT_IMAGE` to that tag.
-3. Build the engine. This builds three images, each on the one before: `omicsbase-base:dev`, `omicsbase-life:dev` and `omicsbase-engine:dev`, from `engine/image/` ([Engine images](images.qmd)). The build needs the knowledge index `engine/knowledge/knowledge.db`, which is not in git, so copy it from the published image first:
+3. Download the skills every note has into `librechat/skill`. This stack reads them from that folder instead of the image:
+
+   ```bash
+   python3 scripts/shared_skills.py librechat/skill
+   ```
+
+4. Build the engine. This builds three images, each on the one before: `omicsbase-base:dev`, `omicsbase-life:dev` and `omicsbase-engine:dev`, from `engine/image/` ([Engine images](images.qmd)). The build needs the knowledge index `engine/knowledge/knowledge.db`, which is not in git, so copy it from the published image first:
 
    ```bash
    python3 scripts/fetch_knowledge_db.py ghcr.io/0xmuluh/omicsbase-engine:latest
