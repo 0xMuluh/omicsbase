@@ -1,0 +1,17 @@
+[
+  {
+    "repository": "0xMuluh/omicsbase-skills",
+    "commit": "6b96182c768bc9d620a8ad4dabad9d8cbbca55dd",
+    "skills": ["mia-code-review"]
+  },
+  {
+    "repository": "Bioconductor/ai-agent-skills",
+    "commit": "2555274f6f096491557bbaa9794ea78a0763b037",
+    "skills": ["bioc-pkg-review", "bioc-pkg-dev", "build-check-bioccheck", "bioc-pkg-finder"]
+  },
+  {
+    "repository": "0xMuluh/package-development-skills",
+    "commit": "04963906a5740e81d6698a97c77f0a561a104098",
+    "skills": "all"
+  }
+]

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Build the pinned/customized LibreChat image from the submodule source tree."""
+"""Build the pinned/customized LibreChat image from the submodule source tree, with the shared skills."""
 
 import argparse
 from pathlib import Path
 import subprocess
+import tempfile
+
+import shared_skills
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -59,6 +62,13 @@ def main():
         'docker', '--context', args.context, 'build', '--progress=plain',
         '--build-arg', f'BUILD_COMMIT={commit}', '-t', tag, str(source),
     ], check=True)
+
+    # The skills every note has, as a last layer in the folder LibreChat reads them from.
+    with tempfile.TemporaryDirectory() as folder:
+        names = shared_skills.fetch(Path(folder, 'skill'))
+        Path(folder, 'Dockerfile').write_text(f'FROM {tag}\nCOPY --chown=node:node skill /app/skill\n')
+        subprocess.run(['docker', '--context', args.context, 'build', '-t', tag, folder], check=True)
+    print(f'Added {len(names)} skills.')
 
     print(f'Built {tag}; running containers were not changed.')
 

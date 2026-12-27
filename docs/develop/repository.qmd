@@ -44,7 +44,8 @@ The `projects/` folder holds note and report files at run time. Git ignores it.
 
 | Script | What it does |
 | --- | --- |
-| `build_librechat.py` | Builds the LibreChat image from `librechat/`. |
+| `build_librechat.py` | Builds the LibreChat image from `librechat/`, with the skills every note has. |
+| `shared_skills.py` | Downloads those skills from their repositories, at the commits in `shared_skills.json`. |
 | `build_engine.py` | Builds the three engine images from `engine/image/`. |
 | `fetch_knowledge_db.py` | Copies `knowledge.db` out of a published engine image, for builds without `setup_knowledge.py`. |
 | `build_openhands.py` | Tests and builds the Reports interface from `openhands/`, then builds the Reports image. |
