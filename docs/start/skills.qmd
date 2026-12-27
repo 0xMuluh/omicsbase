@@ -1,36 +1,26 @@
 ---
 title: "Skills and artifacts"
-description: "Use the skills for code review and R package development that every note has, and open interactive outputs in a panel beside the note."
+description: "Use the skills for omics analysis that every note has, and open interactive outputs in a panel beside the note."
 ---
 
 Every note has two extras that are on from the start: **skills**, written instructions the agent loads for a kind of task, and **artifacts**, interactive outputs that open beside the note.
 
 ## Skills {#skills}
 
-A skill is a set of instructions for one kind of task, such as reviewing a pull request or preparing a package for Bioconductor. The agent reads the name and description of each skill. When your request matches one, it loads that skill and follows it.
+A skill is a set of instructions for one kind of task, such as reviewing the code of a paper. The agent reads the name and description of each skill. When your request matches one, it loads that skill and follows it.
 
 While it loads a skill, the reply shows **Loading** and the skill's name, then **Loaded** and the name.
 
 ### Which skills there are {#which-skills}
 
-Every note has 26 skills: one for reviewing the code of a microbiome paper or project, and 25 for developing and reviewing R packages.
+Every note has 2 skills for the analysis of omics data:
 
-From [omicsbase-skills](https://github.com/0xMuluh/omicsbase-skills):
+| Skill | For | From |
+| --- | --- | --- |
+| `mia-code-review` | Reviewing the R code behind a microbiome paper or project: comments on the lines, where mia, miaViz, miaTime or tidyomics does a step better, and what a person should check | [omicsbase-skills](https://github.com/0xMuluh/omicsbase-skills) |
+| `bioc-pkg-finder` | Finding the R and Bioconductor packages that suit an analysis | Bioconductor's [ai-agent-skills](https://github.com/Bioconductor/ai-agent-skills) |
 
-| Skill | For |
-| --- | --- |
-| `mia-code-review` | Reviewing the R code behind a microbiome paper or project: comments on the lines, where mia, miaViz, miaTime or tidyomics does a step better, and what a person should check |
-
-From Bioconductor's [ai-agent-skills](https://github.com/Bioconductor/ai-agent-skills):
-
-| Skill | For |
-| --- | --- |
-| `bioc-pkg-review` | Reviewing your R package against the rubric and checklist that Bioconductor's agent-assisted reviewer uses, before you submit |
-| `bioc-pkg-dev` | Taking an R package or a set of analysis scripts through Bioconductor submission and maintenance |
-| `build-check-bioccheck` | Running and reading `R CMD build`, `R CMD check` and BiocCheck for a Bioconductor package |
-| `bioc-pkg-finder` | Finding the R and Bioconductor packages that suit a task |
-
-From [package-development-skills](https://github.com/0xMuluh/package-development-skills), 21 skills for changing packages one step at a time. Among them are `review-a-pull-request`, `fix-one-bug`, `evolve-public-apis`, `deprecate-and-replace`, `test-at-the-behavioral-boundary`, `document-a-real-workflow`, `prepare-a-bioconductor-ready-package` and `validate-a-package-change`.
+You can add others to your own account: open **Skills**, click **+**, choose **Install from GitHub** and enter the repository, such as `0xMuluh/omicsbase-skills`.
 
 ### Pick a skill yourself {#pick-a-skill}
 
