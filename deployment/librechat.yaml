@@ -28,6 +28,19 @@ interface:
 
 fileConfig:
   endpoints:
+    # Agents and Anthropic models also take documents, sound and video.
+    agents: &agentFiles
+      supportedMimeTypes:
+        - "image/.*"
+        - "text/.*"
+        - "audio/.*"
+        - "video/.*"
+        - "message/rfc822"
+        - "application/(pdf|json|xml|csv|sql|yaml|typescript|x-sh|vnd.coffeescript|octet-stream)"
+        - "application/(zip|x-zip-compressed|x-tar|gzip|x-gzip)"
+        - "application/(x-r-rds|x-parquet|vnd.apache.parquet|x-hdf|x-hdf5)"
+        - "application/(msword|epub\\+zip|vnd.ms-excel.*|vnd.openxmlformats-officedocument\\..*|vnd.oasis.opendocument\\..*)"
+    anthropic: *agentFiles
     default:
       supportedMimeTypes:
         - "image/.*"
