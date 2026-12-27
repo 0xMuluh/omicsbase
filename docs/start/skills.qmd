@@ -1,6 +1,6 @@
 ---
 title: "Skills and artifacts"
-description: "Use the skills for R package development and review that every note has, and open interactive outputs in a panel beside the note."
+description: "Use the skills for code review and R package development that every note has, and open interactive outputs in a panel beside the note."
 ---
 
 Every note has two extras that are on from the start: **skills**, written instructions the agent loads for a kind of task, and **artifacts**, interactive outputs that open beside the note.
@@ -13,7 +13,13 @@ While it loads a skill, the reply shows **Loading** and the skill's name, then *
 
 ### Which skills there are {#which-skills}
 
-Every note has 25 skills for developing and reviewing R packages.
+Every note has 26 skills: one for reviewing the code of a microbiome paper or project, and 25 for developing and reviewing R packages.
+
+From [omicsbase-skills](https://github.com/0xMuluh/omicsbase-skills):
+
+| Skill | For |
+| --- | --- |
+| `mia-code-review` | Reviewing the R code behind a microbiome paper or project: comments on the lines, where mia, miaViz, miaTime or tidyomics does a step better, and what a person should check |
 
 From Bioconductor's [ai-agent-skills](https://github.com/Bioconductor/ai-agent-skills):
 
