@@ -41,6 +41,7 @@ website:
           - start/energy.qmd
           - start/skills.qmd
           - start/github.qmd
+          - start/review-code.qmd
           - start/reports-roihu.qmd
           - start/reports-own-computer.qmd
           - start/write-report.qmd
