@@ -58,7 +58,7 @@ services:
       # "Use my own computer": users' machines, through the reports-link service.
       - ROIHU_ROUTER_URL=http://reports-link:18096
       # The image users run on their own machine (deployment/roihu/Dockerfile).
-      - ROIHU_IMAGE_TAG=v1.57.0-roihu5
+      - ROIHU_IMAGE_TAG=v1.60.0-roihu1
       - ROIHU_ROUTER_SECRET=${OMICSBASE_LINK_SECRET:?run install.sh or set OMICSBASE_LINK_SECRET in .env}
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -282,7 +282,7 @@ services:
 
   rag_api:
     profiles: [files]
-    image: registry.librechat.ai/librechat-ai/librechat-rag-api-dev-lite:latest
+    image: registry.librechat.ai/librechat-ai/librechat-rag-api-dev-lite:v0.10.0@sha256:903293fec42f214ecfd2f5ef927c2fb6c0e6c09ddbe4edfe6499a6fd510be72e
     restart: unless-stopped
     depends_on:
       - vectordb

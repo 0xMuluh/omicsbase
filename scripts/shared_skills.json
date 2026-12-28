@@ -1,8 +1,8 @@
 [
   {
     "repository": "0xMuluh/omicsbase-skills",
-    "commit": "fbba7ac1a17ac3afc0d158ccef8731b34f196e82",
-    "skills": ["mia-code-review"]
+    "commit": "e792cee492c733467862bb133b8d2f0d4561f0df",
+    "skills": ["mia-code-review", "bioc-code-review"]
   },
   {
     "repository": "Bioconductor/ai-agent-skills",

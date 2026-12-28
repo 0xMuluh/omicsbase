@@ -211,9 +211,10 @@ def read_cell(cell_id: str, thread_id: str = "") -> str:
 class ReviewComment(BaseModel):
     """One comment of a code review."""
     type: str = Field(default="", description=(
-        "Required, one of fix, mia, check or gap. "
+        "Required, one of fix, mia, bioc, check or gap. "
         "fix: the code does something wrong. "
         "mia: a step that mia, miaViz, miaTime or tidyomics does better. "
+        "bioc: a step that another Bioconductor package does better; use it outside microbiome analysis. "
         "check: a person has to look. "
         "gap: something these packages cannot do here."
     ))
@@ -222,18 +223,18 @@ class ReviewComment(BaseModel):
         "Required. What is wrong or could be better and what it means for the result, in one to three plain sentences."
     ))
     path: str | None = Field(default=None, description=(
-        "The file, as the review lists it. Required for fix and mia; "
+        "The file, as the review lists it. Required for fix, mia and bioc; "
         "leave out for a check or gap about the whole repository."
     ))
     from_line: int | str | None = Field(default=None, description=(
-        "The first line the comment is about, a whole number from the numbered text. Required for fix and mia."
+        "The first line the comment is about, a whole number from the numbered text. Required for fix, mia and bioc."
     ))
     to_line: int | str | None = Field(default=None, description=(
         "The last line the comment is about, a whole number; the same as from_line for one line. "
-        "Required for fix and mia."
+        "Required for fix, mia and bioc."
     ))
     quote: str | None = Field(default=None, description=(
-        "The first of the commented lines, copied exactly and without its line number. Required for fix and mia."
+        "The first of the commented lines, copied exactly and without its line number. Required for fix, mia and bioc."
     ))
     replacement: str | None = Field(default=None, description=(
         "Code that takes the place of lines from_line to to_line, as whole lines without line numbers. "

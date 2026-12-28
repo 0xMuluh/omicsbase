@@ -13,11 +13,12 @@ While it loads a skill, the reply shows **Loading** and the skill's name, then *
 
 ### Which skills there are {#which-skills}
 
-Every note has 2 skills for the analysis of omics data:
+Every note has 3 skills for the analysis of omics data:
 
 | Skill | For | From |
 | --- | --- | --- |
 | `mia-code-review` | Reviewing the R code behind a microbiome paper or project: comments on the lines, where mia, miaViz, miaTime or tidyomics does a step better, and what a person should check | [omicsbase-skills](https://github.com/0xMuluh/omicsbase-skills) |
+| `bioc-code-review` | The same for RNA-seq, single-cell and other omics code: DESeq2, edgeR, limma, Seurat, scran, scater and related packages | [omicsbase-skills](https://github.com/0xMuluh/omicsbase-skills) |
 | `bioc-pkg-finder` | Finding the R and Bioconductor packages that suit an analysis | Bioconductor's [ai-agent-skills](https://github.com/Bioconductor/ai-agent-skills) |
 
 You can add others to your own account: open **Skills**, click **+**, choose **Install from GitHub** and enter the repository, such as `0xMuluh/omicsbase-skills`.

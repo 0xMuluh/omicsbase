@@ -28,7 +28,8 @@ Each comment has one of these labels:
 - **Fix**: something in the code that should change.
 - **Check**: something a person should look at.
 - **Better with mia**: a step that mia or a related package does in a better way.
-- **Not in mia yet**: something the code does that mia cannot do.
+- **Better with Bioconductor**: the same for RNA-seq, single-cell and other omics code, with another Bioconductor package.
+- **Not in the packages yet**: something the code does that these packages cannot do.
 
 Some comments have code under **Suggested**, to put in place of the lines above it. Comments on the repository as a whole are under **Whole repository**.
 
