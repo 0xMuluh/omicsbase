@@ -32,9 +32,21 @@
   const saveStatus = document.getElementById('save-status');
   const saveBtn = document.getElementById('save-btn');
 
+  // The plain text box shows a file until Monaco has loaded, and instead of it if it does not.
+  fallbackTextarea.addEventListener('input', () => {
+    const tab = openTabs.find(t => t.path === activeTabPath);
+    if (!tab) return;
+    tab.content = fallbackTextarea.value;
+    if (!tab.dirty) {
+      tab.dirty = true;
+      updateTabState(tab);
+      updateSaveBadge(false);
+    }
+  });
+
   // Initialize Monaco
   if (typeof require !== 'undefined') {
-    require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs' } });
+    require.config({ paths: { vs: '/monaco/vs' } });
     require(['vs/editor/editor.main'], function(monaco) {
       monacoInstance = monaco;
       monaco.editor.defineTheme('omicsbase-dark', {
@@ -55,7 +67,7 @@
           'editorLineNumber.activeForeground': '#9ca3af',
           'editorIndentGuide.background': '#1f2428',
           'editorIndentGuide.activeBackground': '#374151',
-          'editor.selectionBackground': 'rgba(14, 165, 233, 0.25)',
+          'editor.selectionBackground': '#0ea5e940',
         }
       });
 
@@ -91,23 +103,29 @@
         }
       });
 
-      // If an active tab was loaded before monaco ready
+      // Files opened before Monaco was ready; typing in one goes on at the same place
+      const typing = document.activeElement === fallbackTextarea;
+      const caret = fallbackTextarea.selectionStart;
+      openTabs.forEach(addModel);
       if (activeTabPath) {
-        renderActiveFile();
+        renderActiveFile(typing);
+      }
+      if (typing) {
+        const position = editorInstance.getModel().getPositionAt(caret);
+        editorInstance.setPosition(position);
+        editorInstance.revealPositionInCenter(position);
       }
     });
-  } else {
-    fallbackTextarea.style.display = 'block';
-    monacoRoot.style.display = 'none';
-    fallbackTextarea.addEventListener('input', () => {
-      if (!activeTabPath) return;
-      const tab = openTabs.find(t => t.path === activeTabPath);
-      if (tab && !tab.dirty) {
-        tab.dirty = true;
-        updateTabState(tab);
-        updateSaveBadge(false);
-      }
-    });
+  }
+
+  function addModel(tab) {
+    if (monacoInstance && !tab.isImg) {
+      tab.model = monacoInstance.editor.createModel(tab.content, getLanguageForExt(tab.ext));
+    }
+  }
+
+  function textOf(tab) {
+    return tab.model ? tab.model.getValue() : tab.content;
   }
 
   function getLanguageForExt(ext) {
@@ -344,11 +362,7 @@
           model: null
         };
 
-        if (monacoInstance && !isImg) {
-          const lang = getLanguageForExt(ext);
-          tab.model = monacoInstance.editor.createModel(content, lang);
-        }
-
+        addModel(tab);
         openTabs.push(tab);
       } catch (err) {
         alert(`Failed to open ${filePath}: ${err.message}`);
@@ -390,7 +404,7 @@
       closeBtn.title = 'Close tab';
       closeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        closeTab(tab.path);
+        closeTab(tab);
       });
       el.appendChild(closeBtn);
 
@@ -409,21 +423,15 @@
     renderTabs();
   }
 
-  function closeTab(filePath) {
-    const idx = openTabs.findIndex(t => t.path === filePath);
+  async function closeTab(tab) {
+    // A tab whose text is not on the disk after all stays open.
+    if (tab.dirty && confirm(`Save changes to ${tab.name} before closing?`) && !(await save(tab))) return;
+    const idx = openTabs.indexOf(tab);
     if (idx === -1) return;
-    const tab = openTabs[idx];
-    if (tab.dirty) {
-      if (!confirm(`Save changes to ${tab.name} before closing?`)) {
-        // drop changes
-      } else {
-        saveCurrentFile();
-      }
-    }
     if (tab.model) tab.model.dispose();
     openTabs.splice(idx, 1);
 
-    if (activeTabPath === filePath) {
+    if (activeTabPath === tab.path) {
       activeTabPath = openTabs.length > 0 ? openTabs[Math.max(0, idx - 1)].path : null;
     }
     renderTabs();
@@ -431,7 +439,7 @@
     renderTree();
   }
 
-  function renderActiveFile() {
+  function renderActiveFile(focus = true) {
     const tab = openTabs.find(t => t.path === activeTabPath);
     if (!tab) {
       breadcrumb.textContent = 'No file selected';
@@ -473,7 +481,7 @@
       monacoRoot.style.display = 'block';
       fallbackTextarea.style.display = 'none';
       editorInstance.setModel(tab.model);
-      editorInstance.focus();
+      if (focus) editorInstance.focus();
     } else {
       monacoRoot.style.display = 'none';
       fallbackTextarea.style.display = 'block';
@@ -483,7 +491,7 @@
 
   function renderTableContent(tab) {
     tableInfo.textContent = `${tab.name} (Table View)`;
-    const lines = (tab.model ? tab.model.getValue() : tab.content).split('\n').filter(l => l.trim().length > 0);
+    const lines = textOf(tab).split('\n').filter(l => l.trim().length > 0);
     if (lines.length === 0) {
       tableContent.innerHTML = '<div style="padding: 12px; color: var(--text-muted);">Empty table</div>';
       return;
@@ -537,15 +545,18 @@
     }
   }
 
-  async function saveCurrentFile() {
-    if (!activeTabPath || isSaving) return;
+  function saveCurrentFile() {
     const tab = openTabs.find(t => t.path === activeTabPath);
-    if (!tab || tab.isImg) return;
+    if (tab && !tab.isImg) save(tab);
+  }
 
+  /** Saves the tab's file; whether all that the tab holds is then on the disk. */
+  async function save(tab) {
+    if (isSaving) return false;
     isSaving = true;
-    updateSaveBadge('saving');
+    if (tab.path === activeTabPath) updateSaveBadge('saving');
 
-    const currentContent = editorInstance && tab.model ? tab.model.getValue() : fallbackTextarea.value;
+    const currentContent = textOf(tab);
     try {
       const res = await fetch(`${API_BASE}/file?path=${encodeURIComponent(tab.path)}`, {
         method: 'POST',
@@ -553,13 +564,16 @@
         body: JSON.stringify({ content: currentContent })
       });
       if (!res.ok) throw new Error('Failed to save');
-      tab.content = currentContent;
-      tab.dirty = false;
+      if (!openTabs.includes(tab)) return true;
+      // What was typed since the save began is not on the disk yet.
+      tab.dirty = textOf(tab) !== currentContent;
       updateTabState(tab);
-      updateSaveBadge(true);
+      if (tab.path === activeTabPath) updateSaveBadge(!tab.dirty);
+      return !tab.dirty;
     } catch (err) {
       alert(`Save error: ${err.message}`);
-      updateSaveBadge(false);
+      if (tab.path === activeTabPath) updateSaveBadge(false);
+      return false;
     } finally {
       isSaving = false;
     }

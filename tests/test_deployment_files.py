@@ -1,5 +1,6 @@
-"""What the Compose files hand to each service, and that the two gates in front of Reports
-(omicsbase.utu.fi's Caddyfile and the local install's) keep the same rules."""
+"""What the Compose files hand to each service, that the two gates in front of Reports
+(omicsbase.utu.fi's Caddyfile and the local install's) keep the same rules, and that the
+gateway's own pages load nothing from other sites."""
 import hashlib
 import re
 from pathlib import Path
@@ -9,6 +10,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL, SERVER = ROOT / "local/docker-compose.yml", ROOT / "deployment/docker-compose.override.yml"
+GATEWAY = ROOT / "docker/openhands/gateway"
 
 
 class Compose(yaml.SafeLoader):
@@ -73,6 +75,12 @@ def test_what_an_agent_wrote_is_sandboxed_wherever_browsers_open_it():
     for part in (text.split("{$OMICSBASE_WORKSPACE_HOST} {")[1], (ROOT / "local/reports-gate.Caddyfile").read_text(),
                  engine(ROOT / "deployment/Caddyfile.production"), engine(ROOT / "local/server.Caddyfile")):
         assert f"Content-Security-Policy {policy}" in part
+
+
+@pytest.mark.parametrize("file", sorted([*GATEWAY.glob("*.html"), *GATEWAY.glob("assets/*")]), ids=lambda file: file.name)
+def test_the_report_viewer_and_the_file_editor_name_no_other_site(file):
+    """Their scripts, styles and fonts come from Reports itself, so both open without the internet."""
+    assert re.findall(r"https?://\S+|[\"'(]//\w\S+", file.read_text()) == []
 
 
 def test_browsers_reach_the_notes_engines_run_files_only():
