@@ -5,8 +5,8 @@
 # repository root:
 #
 #   docker build -f deployment/roihu/Dockerfile -t ghcr.io/0xmuluh/omicsbase-reports:<tag> .
-ARG BASE_IMAGE=omicsbase-openhands:v1.60.0
-ARG CANVAS_IMAGE=ghcr.io/openhands/agent-canvas:1.60.0
+ARG BASE_IMAGE=omicsbase-openhands:v1.60.1
+ARG CANVAS_IMAGE=ghcr.io/openhands/agent-canvas:1.60.1
 FROM ${CANVAS_IMAGE} AS canvas
 
 FROM ${BASE_IMAGE}

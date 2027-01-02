@@ -35,7 +35,7 @@ git diff --stat upstream/main...HEAD
 The same for OpenHands, against the release we merged last:
 
 ```bash
-git diff --stat v1.60.0...HEAD
+git diff --stat v1.60.1...HEAD
 ```
 
 ## Before you start {#prepare}

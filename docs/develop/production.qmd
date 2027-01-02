@@ -260,7 +260,7 @@ The automation service keeps its automations and their run history in an SQLite 
 | OpenHands version in the tag | `openhands-automation` | Database revision |
 | --- | --- | --- |
 | v1.57.0 | 2.1.0 | 052 |
-| v1.60.0 | 2.4.0 | 054 |
+| v1.60.0, v1.60.1 | 2.4.0 | 054 |
 
 Revision 053 adds the column `all_hands_mode` to `automations`. Revision 054 adds the table `factory_page_card_options` and moves the card options there from `factory_pages`. No automation or run is removed.
 
