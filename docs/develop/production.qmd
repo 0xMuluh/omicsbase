@@ -203,6 +203,18 @@ sudo systemctl reload caddy
 
 The router and the relay run as systemd services on the VM. The router keeps its routes, relay credentials and secrets in `/srv/omicsbase/roihu-relay`.
 
+The router listens on the Docker network's address, which exists only once Docker runs. Its unit must therefore start after Docker and keep retrying, or Reports stay down after a server restart. `/etc/systemd/system/roihu-router.service.d/10-after-docker.conf`:
+
+```ini
+[Unit]
+Wants=docker.service
+After=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+RestartSec=5
+```
+
 ### Update the router {#roihu-router}
 
 The router and the Reports host block of the Caddyfile belong to the same commit. Update Caddy first and the router at once after:
