@@ -37,6 +37,34 @@ a "container" route): the router listens on the route's port on the app's networ
 forwards to that session's page server over the session's own network, which the launcher
 connects the router to. It notes when a browser last used each such route, so the launcher can
 stop idle sessions.
+
+Add-ons are optional: installed packages with an entry point in the group omicsbase.reports-link,
+a module or object whose register(ctx) `serve` calls once. None is needed, and
+OMICSBASE_ADDONS_DISABLED=1 turns them off. ctx has
+
+    add_event_sink(fn)   fn(event, fields) gets each event below
+    containers()         the container sessions: route, user, report and startedAt of each
+    session_get(route, path, max_bytes, seconds=10)
+                         an address of a container session: (status, body)
+    state_dir            the router's state folder, for a file of the add-on's own
+
+Every event has the route, user, report (None on a machine of the user's own, which serves every
+report), kind ("container", "job", "attached" or "linked") and time (Unix time):
+
+    session.created      a container session got its route
+    session.ending       reason; the session is about to be removed and still answers. Its removal
+                         waits for the sinks, ENDING_SECONDS at most
+    session.ended        reason, seconds; a container session's route is gone
+    request              method, path, file; a browser's request that /check let through, not what
+                         the session answered. The path is the one the session gets, and file the
+                         one the query names (path=). The rest of the query, and the token of a
+                         files address, are left out.
+
+The reasons: stopped (by its user), idle, unsealed (its network had a way out that sessions may no
+longer have), failed (it did not start), and ended (by itself, or while the launcher was stopped).
+
+An add-on cannot hold up or fail a request: sinks run in a thread of the event's route, so they
+get the events of a route in order, those of several routes at once.
 """
 import base64
 import http.client
@@ -51,9 +79,12 @@ import socket
 import sys
 import threading
 import time
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.metadata import entry_points
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 STATE = Path(os.environ.get("ROIHU_ROUTER_STATE", "/srv/omicsbase/roihu-relay"))
@@ -80,6 +111,9 @@ PREFIX = re.compile(r"^/r/([a-f0-9]{16})(?=/|$)")
 # The folders with pages an agent wrote, and the address their pages open at (see above).
 WRITTEN = re.compile(r"^/api/(?:omicsbase/report/[^/?]+/(?:site|file)|conversations/[^/?]+/workspace)/")
 FILES = re.compile(r"^/roihu/files/([^/]+)(/api/.*)$")
+# What an event leaves out of a request's path: both, however often and with however many slashes
+# somebody wrote them.
+ROUTING = re.compile(r"^(?:/+r/[a-f0-9]{16}|/+roihu/+files/+[^/]+)+(?=/|$)")
 # Sec-Fetch-Dest of a request whose answer the browser shows as a page.
 PAGE_DESTS = ("document", "iframe", "frame", "embed", "object")
 CONVERSATION_ID = re.compile(r"^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$")
@@ -185,6 +219,89 @@ def _secret():
         SECRET.write_text(secrets.token_hex(32))
         SECRET.chmod(0o600)
     return SECRET.read_text().strip().encode()
+
+
+# Add-ons (see above): their sinks, and whether all are registered; only `serve` loads any.
+ADDONS = "omicsbase.reports-link"
+SINKS = []
+LOADED = threading.Event()
+LOADED.set()
+# The events each route's thread has still to pass on. Only requests are left out when QUEUE_MAX
+# are waiting, and counted; what happens to a session itself always gets a place.
+QUEUES = {}
+QUEUES_LOCK = threading.Lock()
+QUEUE_MAX = 1000
+LEFT_OUT = Counter()
+# Why a container session is about to be removed, until its route is gone.
+ENDING = {}
+ENDING_SECONDS = 5
+
+
+def _say(message):
+    print(f"roihu_router: {message}", file=sys.stderr, flush=True)
+
+
+def _event(name, job, r, **fields):
+    """Queue an event of a route for the add-ons and return at once: what is set when they have
+    had it, or None without add-ons."""
+    if LOADED.is_set() and not SINKS:
+        return None
+    fields = {"route": job, "user": r["user"], "report": r["meta"].get("report"),
+              "kind": r["meta"].get("kind") or "job", "time": time.time(), **fields}
+    passed = threading.Event()
+    with QUEUES_LOCK:
+        if job not in QUEUES:
+            QUEUES[job] = deque()
+            threading.Thread(target=_pass_on, args=(job,), daemon=True).start()
+        if name != "request" or len(QUEUES[job]) < QUEUE_MAX:
+            QUEUES[job].append((name, fields, passed))
+            return passed
+        LEFT_OUT[job] += 1
+        if LEFT_OUT[job] == 1:
+            _say(f"route {job}: the add-ons are {QUEUE_MAX} events behind; requests are left out until they catch up")
+    return None
+
+
+def _pass_on(job):
+    """Give a route's events to every sink, until none is waiting."""
+    LOADED.wait()
+    while True:
+        with QUEUES_LOCK:
+            if not QUEUES[job]:
+                del QUEUES[job]
+                left_out = LEFT_OUT.pop(job, 0)
+                break
+            name, fields, passed = QUEUES[job].popleft()
+        for sink in SINKS:
+            try:
+                sink(name, dict(fields))
+            except (Exception, SystemExit) as e:
+                _say(f"an add-on failed on {name} ({sink!r}): {e!r}")
+        passed.set()
+    if left_out:
+        _say(f"route {job}: {left_out} requests were left out of the add-ons' events")
+
+
+def _register_addons():
+    try:
+        for point in sorted(entry_points(group=ADDONS), key=lambda point: point.name):
+            try:
+                point.load().register(SimpleNamespace(add_event_sink=SINKS.append, containers=containers,
+                                                      session_get=session_get, state_dir=STATE))
+            except (Exception, SystemExit) as e:
+                _say(f"add-on {point.name} did not load: {e!r}")
+    except Exception as e:
+        _say(f"the add-ons could not be listed: {e!r}")
+    finally:
+        LOADED.set()
+
+
+def load_addons():
+    """Register the installed add-ons, in the order of their names, without waiting for them:
+    browsers get their answers meanwhile, and events keep until all are registered."""
+    if os.environ.get("OMICSBASE_ADDONS_DISABLED") != "1":
+        LOADED.clear()
+        threading.Thread(target=_register_addons, daemon=True).start()
 
 
 def _live(r):
@@ -410,6 +527,13 @@ def files_route(token, path):
         return None
     LAST_SEEN[found[0]["j"]] = time.time()
     return found[1], found[0]
+
+
+def _request_event(found, method, uri):
+    """A request that goes on to a session, for the add-ons (see above for what is left out)."""
+    address, _, query = uri.partition("?")
+    _event("request", found[1]["j"], found[0], method=method, path=ROUTING.sub("", unquote(address)) or "/",
+           file=parse_qs(query).get("path", [None])[0])
 
 
 def _sync_authfile(routes):
@@ -759,6 +883,14 @@ def _stop_link(job):
 FORWARDS = {}
 
 
+def _shut(s):
+    """End a connection, also while another thread reads from it."""
+    try:
+        s.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
 def _pipe(src, dst):
     """Copy one direction until it ends, then end both sockets."""
     try:
@@ -767,10 +899,7 @@ def _pipe(src, dst):
     except OSError:
         pass
     for s in (src, dst):
-        try:
-            s.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
+        _shut(s)
         s.close()
 
 
@@ -802,10 +931,7 @@ class Forwarder:
 
     def close(self):
         # On Linux close() alone leaves the port listening while _accept waits in accept().
-        try:
-            self.server.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
+        _shut(self.server)
         self.server.close()
 
 
@@ -831,7 +957,10 @@ def create_container_route(user, report, host, bind):
     if not _forward_address(bind):
         return None
     meta = {"kind": "container", "report": report, "host": host, "startedAt": int(time.time())}
-    return create_route(user, None, meta, forward={"host": host, "bind": bind})
+    route = create_route(user, None, meta, forward={"host": host, "bind": bind})
+    if route != "busy":
+        _event("session.created", route["route"], {"user": user, "meta": meta})
+    return route
 
 
 def rebind(job, bind):
@@ -877,6 +1006,43 @@ def container_routes():
     return out
 
 
+def containers():
+    """Every container session, for add-ons. Asks none of them, so none can hold this up."""
+    return [{"route": job, "user": r["user"], "report": r["meta"]["report"], "startedAt": r["meta"]["startedAt"]}
+            for job, r in _load(ROUTES, {}).items() if r["meta"].get("kind") == "container"]
+
+
+def session_get(job, path, max_bytes, seconds=10):
+    """Read an address of a container session, for add-ons: (status, body), or None when there is
+    no such session. Raises OSError when the whole answer has not come within `seconds`, and
+    ValueError when it is larger than `max_bytes`. Does not count as use of the session."""
+    r = _load(ROUTES, {}).get(job)
+    if r is None or r["meta"].get("kind") != "container":
+        return None
+    deadline = time.monotonic() + seconds
+    conn = http.client.HTTPConnection(_bind(r), r["port"], timeout=seconds)
+    try:
+        conn.connect()
+        # `seconds` is for the whole answer; the connection's own limit is for each read.
+        limit = threading.Timer(seconds, _shut, (conn.sock,))
+        limit.start()
+        try:
+            conn.request("GET", path, headers={"X-Session-API-Key": r["session_key"]})
+            res = conn.getresponse()
+            body = res.read(max_bytes + 1)
+        finally:
+            limit.cancel()
+    except http.client.HTTPException as e:
+        raise OSError(f"not an answer: {e!r}") from e
+    finally:
+        conn.close()
+    if len(body) > max_bytes:
+        raise ValueError(f"the answer is larger than {max_bytes} bytes")
+    if time.monotonic() >= deadline or res.length:  # cut off: http.client returns what it has
+        raise TimeoutError("the answer did not come whole")
+    return res.status, body
+
+
 def link_machine(user, pairing):
     """A route to the user's machine from its pairing string. None for a string that is not
     one; "busy" when the user already has a machine."""
@@ -901,16 +1067,35 @@ def _prune_loop():
                 _sync_authfile(live)
 
 
-def remove(job, user=None):
+def end_soon(job, reason):
+    """Tell the add-ons that a container session is about to be removed, and give them
+    ENDING_SECONDS at most to read it. False when there is no such session."""
+    with LOCK:
+        r = _load(ROUTES, {}).get(job)
+        if r is None or r["meta"].get("kind") != "container":
+            return False
+        ENDING[job] = reason
+    passed = _event("session.ending", job, r, reason=reason)
+    if passed:
+        passed.wait(ENDING_SECONDS)
+    return True
+
+
+def remove(job, user=None, reason="ended"):
     with LOCK:
         routes = _load(ROUTES, {})
         if job in routes and (user is None or routes[job]["user"] == str(user)):
-            routes.pop(job)
+            r = routes.pop(job)
             _save(ROUTES, routes)
             _sync_authfile(routes)
             _stop_link(job)
             _stop_forward(job)
             LAST_SEEN.pop(job, None)
+            if r["meta"].get("kind") == "container":
+                # The reason announced first: while a session is being stopped, the launcher's
+                # round can already find its container gone.
+                _event("session.ended", job, r, reason=ENDING.pop(job, reason),
+                       seconds=int(time.time() - r["meta"]["startedAt"]))
             return True
     return False
 
@@ -972,6 +1157,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._answer(302, {"Location": page})
         if found is None:
             return self._answer(204 if CHECK_FALLBACK and not files else 401)
+        method = self.headers.get("X-Forwarded-Method", "")
+        if method != "OPTIONS":
+            _request_event(found, method, uri)
         self._answer(200, {"X-Roihu-Port": str(found[0]["port"]), "X-Session-API-Key": found[0]["session_key"]})
 
     def do_GET(self):
@@ -1021,9 +1209,11 @@ class AdminHandler(BaseHTTPRequestHandler):
     POST   /containers          {"user", "report", "host", "bind"} -> route and session key of a
                                 container session (reports_launcher.py); 409 as above
     PUT    /containers/<id>/bind {"bind"}        -> listen on the router's new address
+    POST   /containers/<id>/ending {"reason"}    -> the session is about to be removed; answers
+                                when the add-ons have had that (5 s at most)
     GET    /containers                           -> {"routes": [...]}: container routes, idle
                                 seconds and running conversations
-    DELETE /routes/<id>?user=
+    DELETE /routes/<id>?user=&reason=            (reason: of a container session's end)
     """
 
     def log_message(self, *args):
@@ -1096,6 +1286,8 @@ class AdminHandler(BaseHTTPRequestHandler):
             if route == "busy":
                 return self._reply(409, {"error": "this report already has a session"})
             return self._reply(201, route) if route else self._reply(400, {"error": "user, report, host and bind required"})
+        if len(parts) == 3 and parts[0] == "containers" and parts[2] == "ending":
+            return self._reply(204) if end_soon(parts[1], str(body.get("reason") or "ended")) else self._reply(404)
         if parts == ["pairings"]:
             if not body.get("user"):
                 return self._reply(400, {"error": "user required"})
@@ -1170,7 +1362,8 @@ class AdminHandler(BaseHTTPRequestHandler):
             return
         parts, user = self._parts()
         if len(parts) == 2 and parts[0] == "routes" and user:
-            return self._reply(204) if remove(parts[1], user) else self._reply(404)
+            reason = parse_qs(urlsplit(self.path).query).get("reason", ["ended"])[0]
+            return self._reply(204) if remove(parts[1], user, reason) else self._reply(404)
         self._reply(404)
 
 
@@ -1195,6 +1388,7 @@ if __name__ == "__main__":
         if not os.environ.get("ROIHU_ROUTER_ADMIN_SECRET") and not ADMIN_SECRET.exists():
             ADMIN_SECRET.write_text(secrets.token_hex(32))
             ADMIN_SECRET.chmod(0o600)
+        load_addons()
         _serve((_address(ADMIN_LISTEN[0]), ADMIN_LISTEN[1]), AdminHandler)
         threading.Thread(target=_prune_loop, daemon=True).start()
         ThreadingHTTPServer((_address(LISTEN[0]), LISTEN[1]), Handler).serve_forever()

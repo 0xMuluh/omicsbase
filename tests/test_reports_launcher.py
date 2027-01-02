@@ -92,6 +92,7 @@ class FakeRouter:
     def __init__(self):
         self.routes = {}
         self.binds = []
+        self.told = []  # (route, "ending" or "ended", reason), as the router is told
 
     def __call__(self, method, path, body=None):
         url = urlsplit(path)
@@ -108,8 +109,14 @@ class FakeRouter:
             user = parse_qs(url.query)["user"][0]
             return 200, {"routes": [{"route": j, "meta": {"kind": "container", "host": r["host"], "report": r["report"]}}
                                     for j, r in self.routes.items() if r["user"] == user]}
+        if method == "POST" and parts[0] == "containers" and parts[2] == "ending":
+            self.told.append((parts[1], "ending", body["reason"]))
+            return 204, None
         if method == "DELETE" and parts[0] == "routes":
-            return (204, None) if self.routes.pop(parts[1], None) else (404, None)
+            if not self.routes.pop(parts[1], None):
+                return 404, None
+            self.told.append((parts[1], "ended", parse_qs(url.query)["reason"][0]))
+            return 204, None
         if method == "PUT" and parts[0] == "containers":
             self.binds.append((parts[1], body["bind"]))
             self.routes[parts[1]]["bind"] = body["bind"]
@@ -582,3 +589,91 @@ def test_without_models_to_lend_a_session_gets_no_word_of_them(world, monkeypatc
     launcher.start(template, USER, REPORT)
     for env in _environments(docker):
         assert env["ANTHROPIC_API_KEY"] == "x" and not any("MODELS" in name for name in env)
+
+
+# ---- why a session ends, for the router's add-ons ----
+
+def test_the_router_is_told_why_each_session_ends(world, monkeypatch):
+    launcher, template, docker, router, _ = world
+    monkeypatch.setattr(launcher, "MAX_SESSIONS", 10)
+    monkeypatch.setattr(launcher, "PER_USER", 10)
+    reports = [f"{n:024x}" for n in range(4)]
+    stopped, idle, gone, working = (launcher.start(template, USER, r)["route"] for r in reports)
+    assert router.told == []
+    launcher.stop(stopped, USER)
+    assert router.told == [(stopped, "ending", "stopped"), (stopped, "ended", "stopped")]
+    router.told.clear()
+    router.routes[idle]["idle"] = 11 * 60
+    docker.containers[router.routes[gone]["host"]]["State"] = "exited"
+    launcher.tidy(template)
+    # One that ended by itself has nothing left to read, so it is not announced.
+    assert sorted(router.told) == sorted([(idle, "ending", "idle"), (idle, "ended", "idle"), (gone, "ended", "ended")])
+    assert list(router.routes) == [working]
+    router.told.clear()
+    _with_proxy(launcher, template, docker, monkeypatch)
+    launcher.tidy(template)
+    assert router.told == [(working, "ending", "unsealed"), (working, "ended", "unsealed")]
+    assert docker.containers == docker.networks == router.routes == {}
+
+
+def test_a_session_that_does_not_start_ends_as_failed(world, monkeypatch):
+    launcher, template, docker, router, _ = world
+
+    def broken(*args):
+        raise launcher.Refused(503, "Docker answered 500")
+    monkeypatch.setattr(launcher, "_create", broken)
+    with pytest.raises(launcher.Refused):
+        launcher.start(template, USER, REPORT)
+    assert [told[1:] for told in router.told] == [("ended", "failed")] and router.routes == {}
+
+
+@pytest.mark.parametrize("how", ["stop", "tidy"])
+def test_the_router_is_told_while_the_session_runs_and_without_the_lock(world, monkeypatch, how):
+    launcher, template, docker, router, _ = world
+    route = launcher.start(template, USER, REPORT)["route"]
+    router.routes[route]["idle"] = 11 * 60
+    seen = []
+
+    def watched(method, path, body=None):
+        if path.endswith("/ending"):
+            # A start of somebody else would have to wait for the lock.
+            free = launcher.LOCK.acquire(blocking=False)
+            if free:
+                launcher.LOCK.release()
+            seen.append((free, [c["State"] for c in docker.containers.values()]))
+        return router(method, path, body)
+    monkeypatch.setattr(launcher, "router", watched)
+    launcher.stop(route, USER) if how == "stop" else launcher.tidy(template)
+    assert seen == [(True, ["running"])] and docker.containers == router.routes == {}
+
+
+@pytest.mark.parametrize("how", ["stop", "tidy"])
+def test_a_session_ends_also_when_the_router_cannot_be_told(world, monkeypatch, how):
+    launcher, template, docker, router, _ = world
+    route = launcher.start(template, USER, REPORT)["route"]
+    router.routes[route]["idle"] = 11 * 60
+
+    def silent(method, path, body=None):
+        if path.endswith("/ending"):
+            raise TimeoutError("timed out")
+        return router(method, path, body)
+    monkeypatch.setattr(launcher, "router", silent)
+    launcher.stop(route, USER) if how == "stop" else launcher.tidy(template)
+    assert docker.containers == docker.networks == router.routes == {}
+
+
+def test_idle_sessions_are_stopped_also_when_the_rest_of_the_round_fails(world, monkeypatch):
+    launcher, template, docker, router, _ = world
+    idle = launcher.start(template, USER, REPORT)["route"]
+    router.routes[idle]["idle"] = 11 * 60
+    docker("POST", "/networks/create", {"Name": "omicsbase-session-eeeeeeeeeeeeeeee",
+                                         "Labels": {launcher.PROJECT_LABEL: "omicsbase"}})
+
+    def stuck(method, path, *args, **kwargs):
+        if (method, path) == ("DELETE", "/networks/omicsbase-session-eeeeeeeeeeeeeeee"):
+            raise launcher.Refused(503, "the network is in use")
+        return docker(method, path, *args, **kwargs)
+    monkeypatch.setattr(launcher, "docker", stuck)
+    with pytest.raises(launcher.Refused, match="in use"):
+        launcher.tidy(template)
+    assert router.routes == {} and docker.containers == {}
