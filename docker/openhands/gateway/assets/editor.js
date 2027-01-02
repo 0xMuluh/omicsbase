@@ -404,7 +404,7 @@
       closeBtn.title = 'Close tab';
       closeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        closeTab(tab.path);
+        closeTab(tab);
       });
       el.appendChild(closeBtn);
 
@@ -423,21 +423,15 @@
     renderTabs();
   }
 
-  function closeTab(filePath) {
-    const idx = openTabs.findIndex(t => t.path === filePath);
+  async function closeTab(tab) {
+    // A tab whose text is not on the disk after all stays open.
+    if (tab.dirty && confirm(`Save changes to ${tab.name} before closing?`) && !(await save(tab))) return;
+    const idx = openTabs.indexOf(tab);
     if (idx === -1) return;
-    const tab = openTabs[idx];
-    if (tab.dirty) {
-      if (!confirm(`Save changes to ${tab.name} before closing?`)) {
-        // drop changes
-      } else {
-        saveCurrentFile();
-      }
-    }
     if (tab.model) tab.model.dispose();
     openTabs.splice(idx, 1);
 
-    if (activeTabPath === filePath) {
+    if (activeTabPath === tab.path) {
       activeTabPath = openTabs.length > 0 ? openTabs[Math.max(0, idx - 1)].path : null;
     }
     renderTabs();
@@ -551,13 +545,16 @@
     }
   }
 
-  async function saveCurrentFile() {
-    if (!activeTabPath || isSaving) return;
+  function saveCurrentFile() {
     const tab = openTabs.find(t => t.path === activeTabPath);
-    if (!tab || tab.isImg) return;
+    if (tab && !tab.isImg) save(tab);
+  }
 
+  /** Saves the tab's file; whether all that the tab holds is then on the disk. */
+  async function save(tab) {
+    if (isSaving) return false;
     isSaving = true;
-    updateSaveBadge('saving');
+    if (tab.path === activeTabPath) updateSaveBadge('saving');
 
     const currentContent = textOf(tab);
     try {
@@ -567,14 +564,16 @@
         body: JSON.stringify({ content: currentContent })
       });
       if (!res.ok) throw new Error('Failed to save');
-      if (!openTabs.includes(tab)) return;
+      if (!openTabs.includes(tab)) return true;
       // What was typed since the save began is not on the disk yet.
       tab.dirty = textOf(tab) !== currentContent;
       updateTabState(tab);
       if (tab.path === activeTabPath) updateSaveBadge(!tab.dirty);
+      return !tab.dirty;
     } catch (err) {
       alert(`Save error: ${err.message}`);
-      updateSaveBadge(false);
+      if (tab.path === activeTabPath) updateSaveBadge(false);
+      return false;
     } finally {
       isSaving = false;
     }

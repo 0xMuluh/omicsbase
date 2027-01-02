@@ -93,6 +93,27 @@ const steps = {
     await save(page, 'typed in Monaco');
     await close();
   },
+  async 'closing a tab saves its own file, and the tab stays when that fails'() {
+    const { page, close } = await open('editor-tabs');
+    await inMonaco(page, 'typed in Monaco').click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' before closing');
+    await page.locator('.tree-name', { hasText: 'methods.qmd' }).click();
+    await inMonaco(page, 'after').waitFor();
+    page.on('dialog', (dialog) => dialog.accept());
+    const tab = page.locator('.tab', { hasText: 'index.qmd' });
+    const file = /\/file\?path=/;
+    await page.route(file, (route) => route.abort());
+    const failed = page.waitForEvent('dialog', (dialog) => dialog.message().startsWith('Save error'));
+    await tab.locator('.tab-close').click();
+    await failed;
+    await page.unroute(file);
+    await tab.locator('.tab-close').click();
+    await tab.waitFor({ state: 'detached' });
+    assert.ok(inside('cat index.qmd').includes('typed in Monaco before closing'));
+    assert.equal(inside('cat methods.qmd'), 'after');
+    await close();
+  },
   async 'typing while Monaco loads goes on at the same place'() {
     const { page, close, release } = await openSlow('editor-slow');
     await page.locator('#fallback-textarea').fill(`${'above\n'.repeat(80)}the end`);
