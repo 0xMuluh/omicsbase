@@ -168,6 +168,7 @@ def test_a_session_gets_its_report_folder_its_own_home_and_network_and_nothing_e
     assert "Privileged" not in host and "PortBindings" not in host
     assert body["User"] == "10001:1234" and body["Image"] == "sha256:feed"
     env = dict(e.split("=", 1) for e in body["Env"])
+    assert env["BUN_JSC_forceRAMSize"] == str(1 << 30)  # half the session's memory
     assert "OMICSBASE_AUTH_SECRET" not in env and env["ORGANISATION"] == "Lab"
     assert env["OMICSBASE_GATEWAY_MODE"] == "roihu" and env["OMICSBASE_REPORT"] == REPORT
     assert env["OH_SESSION_API_KEYS_0"] == "k" * 48 and env["DOMAIN_CLIENT"] == "https://omics.example.org"

@@ -407,6 +407,9 @@ def _create(template, router_info, name, route, user, report, folder, home):
         "PORT": "8000", "AGENT_SERVER_PORT": "18000", "AUTOMATION_PORT": "18001",
         "OMICSBASE_GATEWAY_PORT": "18002", "VSCODE_PORT": "18002", "OH_ENABLE_VSCODE": "false",
         "AGENT_CANVAS_BASE_PATH": "/", "HOME": "/home/openhands", "XDG_CONFIG_HOME": "/home/openhands/.config",
+        # Bun programs (OpenCode) decide how much garbage to let pile up from the machine's memory,
+        # not the container's, and the session would be killed at its limit (reports.sbatch).
+        "BUN_JSC_forceRAMSize": str(MEMORY // 2),
         **_models_env(user, report),
     })
     body = {
