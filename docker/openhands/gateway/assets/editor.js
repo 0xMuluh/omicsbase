@@ -32,9 +32,21 @@
   const saveStatus = document.getElementById('save-status');
   const saveBtn = document.getElementById('save-btn');
 
+  // The plain text box shows a file until Monaco has loaded, and instead of it if it does not.
+  fallbackTextarea.addEventListener('input', () => {
+    const tab = openTabs.find(t => t.path === activeTabPath);
+    if (!tab) return;
+    tab.content = fallbackTextarea.value;
+    if (!tab.dirty) {
+      tab.dirty = true;
+      updateTabState(tab);
+      updateSaveBadge(false);
+    }
+  });
+
   // Initialize Monaco
   if (typeof require !== 'undefined') {
-    require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs' } });
+    require.config({ paths: { vs: '/monaco/vs' } });
     require(['vs/editor/editor.main'], function(monaco) {
       monacoInstance = monaco;
       monaco.editor.defineTheme('omicsbase-dark', {
@@ -55,7 +67,7 @@
           'editorLineNumber.activeForeground': '#9ca3af',
           'editorIndentGuide.background': '#1f2428',
           'editorIndentGuide.activeBackground': '#374151',
-          'editor.selectionBackground': 'rgba(14, 165, 233, 0.25)',
+          'editor.selectionBackground': '#0ea5e940',
         }
       });
 
@@ -91,23 +103,18 @@
         }
       });
 
-      // If an active tab was loaded before monaco ready
+      // Files opened before Monaco was ready
+      openTabs.forEach(addModel);
       if (activeTabPath) {
         renderActiveFile();
       }
     });
-  } else {
-    fallbackTextarea.style.display = 'block';
-    monacoRoot.style.display = 'none';
-    fallbackTextarea.addEventListener('input', () => {
-      if (!activeTabPath) return;
-      const tab = openTabs.find(t => t.path === activeTabPath);
-      if (tab && !tab.dirty) {
-        tab.dirty = true;
-        updateTabState(tab);
-        updateSaveBadge(false);
-      }
-    });
+  }
+
+  function addModel(tab) {
+    if (monacoInstance && !tab.isImg) {
+      tab.model = monacoInstance.editor.createModel(tab.content, getLanguageForExt(tab.ext));
+    }
   }
 
   function getLanguageForExt(ext) {
@@ -344,11 +351,7 @@
           model: null
         };
 
-        if (monacoInstance && !isImg) {
-          const lang = getLanguageForExt(ext);
-          tab.model = monacoInstance.editor.createModel(content, lang);
-        }
-
+        addModel(tab);
         openTabs.push(tab);
       } catch (err) {
         alert(`Failed to open ${filePath}: ${err.message}`);

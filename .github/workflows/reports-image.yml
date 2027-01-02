@@ -9,7 +9,7 @@ name: Reports image
 
 on:
   pull_request:
-    paths: ["docker/openhands/**", "deployment/roihu/**", "openhands", "scripts/build_openhands.py", "local/docker-compose.yml", "local/reports-gate.Caddyfile", "tests/report_session*.sh", "tests/test_reports_launcher.py", ".github/workflows/reports-image.yml"]
+    paths: ["docker/openhands/**", "deployment/roihu/**", "openhands", "scripts/build_openhands.py", "local/docker-compose.yml", "local/reports-gate.Caddyfile", "tests/report_session*.sh", "tests/reports_editors.mjs", "tests/test_reports_launcher.py", ".github/workflows/reports-image.yml"]
   push:
     tags: ["reports-v*"]
   workflow_dispatch:
@@ -108,6 +108,18 @@ jobs:
         run: |
           docker run --rm --user 0 --entrypoint sh -v "$PWD:/repo:ro" -w /repo "$REGISTRY_IMAGE:$TAG" -c \
             '/opt/agent-venv/bin/python -m pip install -q pytest >/dev/null && /opt/agent-venv/bin/python -m pytest -q -p no:cacheprovider tests/test_gateway_*.py tests/test_roihu_router.py tests/test_reports_launcher.py'
+      # The file editor and the file changes of a report, with every other site refused.
+      - name: Editors in a browser
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.66.0
+          npx playwright install --with-deps --only-shell chromium
+          node tests/reports_editors.mjs "$REGISTRY_IMAGE:$TAG"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-editors
+          path: reports-editors
+          if-no-files-found: ignore
       # Reports on a server install, one container per report (reports_launcher.py), with the
       # local install's compose file: isolation from each agent's shell, the gate, the cap, the
       # idle stop, "Use my own computer", and start time (and memory, when asked) in the job summary.
