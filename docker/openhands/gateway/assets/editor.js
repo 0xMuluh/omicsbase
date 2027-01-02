@@ -103,10 +103,17 @@
         }
       });
 
-      // Files opened before Monaco was ready
+      // Files opened before Monaco was ready; typing in one goes on at the same place
+      const typing = document.activeElement === fallbackTextarea;
+      const caret = fallbackTextarea.selectionStart;
       openTabs.forEach(addModel);
       if (activeTabPath) {
-        renderActiveFile();
+        renderActiveFile(typing);
+      }
+      if (typing) {
+        const position = editorInstance.getModel().getPositionAt(caret);
+        editorInstance.setPosition(position);
+        editorInstance.revealPositionInCenter(position);
       }
     });
   }
@@ -115,6 +122,10 @@
     if (monacoInstance && !tab.isImg) {
       tab.model = monacoInstance.editor.createModel(tab.content, getLanguageForExt(tab.ext));
     }
+  }
+
+  function textOf(tab) {
+    return tab.model ? tab.model.getValue() : tab.content;
   }
 
   function getLanguageForExt(ext) {
@@ -434,7 +445,7 @@
     renderTree();
   }
 
-  function renderActiveFile() {
+  function renderActiveFile(focus = true) {
     const tab = openTabs.find(t => t.path === activeTabPath);
     if (!tab) {
       breadcrumb.textContent = 'No file selected';
@@ -476,7 +487,7 @@
       monacoRoot.style.display = 'block';
       fallbackTextarea.style.display = 'none';
       editorInstance.setModel(tab.model);
-      editorInstance.focus();
+      if (focus) editorInstance.focus();
     } else {
       monacoRoot.style.display = 'none';
       fallbackTextarea.style.display = 'block';
@@ -486,7 +497,7 @@
 
   function renderTableContent(tab) {
     tableInfo.textContent = `${tab.name} (Table View)`;
-    const lines = (tab.model ? tab.model.getValue() : tab.content).split('\n').filter(l => l.trim().length > 0);
+    const lines = textOf(tab).split('\n').filter(l => l.trim().length > 0);
     if (lines.length === 0) {
       tableContent.innerHTML = '<div style="padding: 12px; color: var(--text-muted);">Empty table</div>';
       return;
@@ -548,7 +559,7 @@
     isSaving = true;
     updateSaveBadge('saving');
 
-    const currentContent = editorInstance && tab.model ? tab.model.getValue() : fallbackTextarea.value;
+    const currentContent = textOf(tab);
     try {
       const res = await fetch(`${API_BASE}/file?path=${encodeURIComponent(tab.path)}`, {
         method: 'POST',
@@ -556,10 +567,11 @@
         body: JSON.stringify({ content: currentContent })
       });
       if (!res.ok) throw new Error('Failed to save');
-      tab.content = currentContent;
-      tab.dirty = false;
+      if (!openTabs.includes(tab)) return;
+      // What was typed since the save began is not on the disk yet.
+      tab.dirty = textOf(tab) !== currentContent;
       updateTabState(tab);
-      updateSaveBadge(true);
+      if (tab.path === activeTabPath) updateSaveBadge(!tab.dirty);
     } catch (err) {
       alert(`Save error: ${err.message}`);
       updateSaveBadge(false);
