@@ -1,5 +1,14 @@
 """Routing cookies for Reports on Roihu (deployment/roihu/roihu_router.py)."""
+import glob
 import importlib.util
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -651,3 +660,394 @@ def test_a_path_with_dots_that_a_browser_would_have_resolved_is_refused(router, 
     for uri in (f"/r/{job}/api/conversations/{CID}/workspace/a/..%2F..%2Fx.html", f"{SITE}%2e%2E/x", "/a/../api/x", "//%2e%2e/api/x"):
         assert check(uri, cookie) == (400, None, None)
     assert check(SITE + "a..b.html", cookie) == (200, port, None)
+
+
+# ---- add-ons and their events ----
+
+SECOND = "d" * 24
+
+
+def wait_for(condition, seconds=10):
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "it did not happen in time"
+        time.sleep(0.01)
+
+
+@pytest.fixture
+def events(router):
+    """An add-on's sink; events() gives what it got, [(event, fields without the time)]."""
+    got = []
+    router.SINKS.append(lambda event, fields: got.append((event, fields)))
+
+    def so_far():
+        wait_for(lambda: not router.QUEUES)
+        assert all(abs(time.time() - fields["time"]) < 60 for _, fields in got)
+        return [(event, {k: v for k, v in fields.items() if k != "time"}) for event, fields in got]
+    return so_far
+
+
+@pytest.fixture
+def admin(router, monkeypatch):
+    """The private interface: admin(method, path, body, secret) -> (status, answer)."""
+    import http.client
+    from http.server import ThreadingHTTPServer
+    monkeypatch.setenv("ROIHU_ROUTER_ADMIN_SECRET", "the-admin-secret")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), router.AdminHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def ask(method, path, body=None, secret="the-admin-secret"):
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
+        conn.request(method, path, json.dumps(body or {}), {"Authorization": f"Bearer {secret}"})
+        res = conn.getresponse()
+        data = res.read()
+        return res.status, json.loads(data) if data else None
+
+    yield ask
+    server.shutdown()
+
+
+def container(router, report=REPORT, bind="127.0.0.1"):
+    """USER's container session for the report: its route and cookie."""
+    job = router.create_container_route(USER, report, HOST, bind)["route"]
+    return job, f"__Host-roihu_route_{job}={cookie_for(router, job, USER)}"
+
+
+def test_events_follow_a_session_and_hold_no_token_key_code_or_query(router, no_forward, check, admin, events):
+    _, made = admin("POST", "/containers", {"user": USER, "report": RA, "host": HOST, "bind": "127.0.0.5"})
+    job = made["route"]
+    code = admin("POST", f"/routes/{job}/link", {"user": USER})[1]["url"].split("c=")[1]
+    cookie_token = router.use_open_code(code)
+    cookie = f"__Host-roihu_route_{job}={cookie_token}"
+    asked = "session_api_key=key-in-query"
+    page = opened(check, f"/r/{job}{SITE}a%20page.html?{asked}", cookie)
+    files_token = page.split("/")[3]
+    ticket = {"Authorization": "Bearer launch-ticket"}
+    for uri, method, headers in (
+        (page, "GET", {}),
+        (f"/r/{job}/api/file/upload?{asked}&path=%2Fprojects%2Fmy%20data.csv", "POST", {}),
+        (f"/r/{job}/sockets/events/{CID}?{asked}", "GET", {}),
+        ("/api/omicsbase/session?ticket=launch-ticket", "POST", ticket),
+        (f"/r/{job}", "GET", {}),
+        # The token where no page of ours puts it.
+        (f"/roihu/files/{files_token}/conversations?{asked}", "GET", {}),
+        (f"/roihu%2Ffiles%2F{files_token}/x", "GET", {}),
+        (f"//roihu//files/{files_token}/x", "GET", {}),
+        (f"/r/{job}/roihu/files/{files_token}/x", "GET", {}),
+    ):
+        assert check(uri, cookie, method, **headers)[0] == 200, uri
+    assert admin("POST", f"/containers/{job}/ending", {"reason": "stopped"})[0] == 204
+    assert admin("DELETE", f"/routes/{job}?user={USER}&reason=stopped")[0] == 204
+    about = {"route": job, "user": USER, "report": RA, "kind": "container"}
+
+    def request(method, path, file=None):
+        return "request", {**about, "method": method, "path": path, "file": file}
+    got = events()
+    assert 0 <= got[-1][1].pop("seconds") < 60
+    assert got == [
+        ("session.created", about),
+        request("GET", SITE + "a page.html"),
+        request("POST", "/api/file/upload", "/projects/my data.csv"),
+        request("GET", f"/sockets/events/{CID}"),
+        request("POST", "/api/omicsbase/session"),
+        request("GET", "/"),
+        request("GET", "/conversations"),
+        request("GET", "/x"), request("GET", "/x"), request("GET", "/x"),
+        ("session.ending", {**about, "reason": "stopped"}),
+        ("session.ended", {**about, "reason": "stopped"}),
+    ]
+    written = json.dumps(got)
+    for secret in (made["session_key"], made["relay_auth"].split(":")[1], code, cookie_token, files_token,
+                   router._secret().decode(), "the-admin-secret", "key-in-query", "launch-ticket", "session_api_key"):
+        assert secret not in written
+
+
+def test_only_requests_that_go_on_to_a_session_are_events(router, check, events):
+    job, _, cookie = one_route(router)
+    for status, uri, given, method, headers in (
+        (401, f"/r/{job}/api/x", "", "POST", {}),
+        (401, "/r/0123456789abcdef/api/x", cookie, "POST", {}),
+        (403, f"/r/{job}/api/x", cookie, "POST", {"Origin": "https://other.utu.fi"}),
+        (400, f"/r/{job}/api/..%2Fx", cookie, "POST", {}),
+        (302, SITE + "index.html", cookie, "GET", {"Sec_Fetch_Dest": "iframe"}),
+        (200, f"/r/{job}/api/x", cookie, "OPTIONS", {}),
+    ):
+        assert check(uri, given, method, **headers)[0] == status
+    assert events() == []
+    assert check(f"/r/{job}/api/x", cookie, "DELETE")[0] == 200
+    assert events() == [("request", {"route": job, "user": "u1", "report": RA, "kind": "job", "method": "DELETE",
+                                     "path": "/api/x", "file": None})]
+
+
+def test_an_add_on_that_fails_changes_nothing_for_the_browser_or_for_other_add_ons(router, check, monkeypatch, capsys):
+    got = []
+
+    def broken(event, fields):
+        fields.clear()
+        raise SystemExit("full disk") if got else RuntimeError("full disk")
+    router.SINKS.extend([broken, lambda event, fields: got.append(fields["path"])])
+    job, port, cookie = one_route(router)
+    for path in ("/api/a", "/api/b", "/api/c"):
+        assert check(f"/r/{job}{path}", cookie) == (200, port, None)
+    wait_for(lambda: not router.QUEUES)
+    assert got == ["/api/a", "/api/b", "/api/c"]
+    assert capsys.readouterr().err.count("full disk") == 3
+
+
+def test_a_slow_add_on_holds_up_neither_requests_nor_other_sessions(router, no_forward, check, monkeypatch, capsys):
+    monkeypatch.setattr(router, "QUEUE_MAX", 2)
+    go_on, busy, got = threading.Event(), threading.Event(), []
+
+    def slow(event, fields):
+        if fields["route"] == stuck:
+            busy.set()
+            go_on.wait(30)
+        got.append((fields["route"], fields.get("path", event)))
+    (stuck, cookie), (other, other_cookie) = container(router), container(router, SECOND)
+    router.SINKS.append(slow)
+    try:
+        assert check(f"/r/{stuck}/0", cookie)[0] == 200
+        assert busy.wait(10)
+        for n in range(1, 5):  # two find a place, two do not
+            assert check(f"/r/{stuck}/{n}", cookie)[0] == 200
+        assert router.remove(stuck, USER)
+        assert check(f"/r/{other}/x", other_cookie)[0] == 200
+        wait_for(lambda: got == [(other, "/x")])  # while the first session's are still waiting
+    finally:
+        go_on.set()
+    wait_for(lambda: not router.QUEUES)
+    assert got[1:] == [(stuck, "/0"), (stuck, "/1"), (stuck, "/2"), (stuck, "session.ended")]
+    wait_for(lambda: f"route {stuck}: 2 requests were left out" in capsys.readouterr().err)
+
+
+def test_a_session_that_is_to_end_waits_for_the_add_ons_but_not_for_long(router, no_forward, admin, monkeypatch):
+    read = []
+
+    def reader(event, fields):
+        if event == "session.ending":
+            time.sleep(0.3)
+            read.append(router.containers())
+    router.SINKS.append(reader)
+    job, _ = container(router)
+    assert admin("POST", f"/containers/{job}/ending", {"reason": "idle"})[0] == 204
+    [[session]] = read  # before the answer, with the session still there
+    assert session == {"route": job, "user": USER, "report": REPORT, "startedAt": session["startedAt"]}
+    assert abs(time.time() - session["startedAt"]) < 60
+    never = threading.Event()
+    monkeypatch.setattr(router, "SINKS", [lambda event, fields: never.wait(30)])
+    monkeypatch.setattr(router, "ENDING_SECONDS", 0.2)
+    started = time.monotonic()
+    assert admin("POST", f"/containers/{job}/ending", {"reason": "idle"})[0] == 204
+    assert time.monotonic() - started < 5
+    never.set()
+
+
+def test_only_the_launcher_ends_a_session_and_only_a_container_session(router, no_forward, admin, events):
+    job, _ = container(router)
+    at_csc = router.create_route(USER, 1, {"report": SECOND})["route"]
+    assert admin("POST", f"/containers/{job}/ending", {"reason": "idle"}, secret="wrong")[0] == 401
+    assert admin("POST", f"/containers/{at_csc}/ending", {"reason": "idle"})[0] == 404
+    assert admin("POST", "/containers/0123456789abcdef/ending", {"reason": "idle"})[0] == 404
+    assert admin("DELETE", f"/routes/{job}?user={OTHER}&reason=stopped")[0] == 404
+    assert admin("DELETE", f"/routes/{at_csc}?user={USER}&reason=stopped")[0] == 204
+    assert [event for event, _ in events()] == ["session.created"]
+
+
+@pytest.mark.parametrize("announced, given, reason", [
+    (None, "&reason=ended", "ended"), (None, "&reason=failed", "failed"), (None, "", "ended"),
+    ("idle", "&reason=idle", "idle"),
+    ("stopped", "&reason=ended", "stopped"),  # the launcher's round found the stopped container gone
+])
+def test_the_end_of_a_session_has_its_reason_and_length(router, no_forward, admin, events, monkeypatch,
+                                                        announced, given, reason):
+    job, _ = container(router)
+    now = time.time()
+    monkeypatch.setattr(router.time, "time", lambda: now + 50)
+    if announced:
+        assert admin("POST", f"/containers/{job}/ending", {"reason": announced})[0] == 204
+    assert admin("DELETE", f"/routes/{job}?user={USER}{given}")[0] == 204
+    event, fields = events()[-1]
+    assert (event, fields["reason"]) == ("session.ended", reason) and 50 <= fields["seconds"] <= 52
+    assert router.ENDING == {}
+
+
+def test_without_add_ons_nothing_is_queued_or_waited_for(router, no_forward, check, admin, monkeypatch):
+    monkeypatch.setattr(router, "_pass_on", lambda job: None)  # what is queued stays
+    job, cookie = container(router)
+    assert check(f"/r/{job}/api/x?path=a", cookie)[0] == 200
+    started = time.monotonic()
+    assert admin("POST", f"/containers/{job}/ending", {"reason": "stopped"})[0] == 204
+    assert time.monotonic() - started < 2
+    assert admin("DELETE", f"/routes/{job}?user={USER}&reason=stopped")[0] == 204
+    assert router.QUEUES == {}
+
+
+class Installed:
+    """An installed add-on: an entry point, which loads to an object with register(ctx)."""
+
+    def __init__(self, name, register=None, load=None):
+        self.name = name
+        self.register = register
+        self.load = load or (lambda: self)
+
+
+def installed(router, monkeypatch, *addons):
+    def points(group):
+        assert group == "omicsbase.reports-link"
+        return list(addons)
+    monkeypatch.setattr(router, "entry_points", points)
+
+
+def test_add_ons_register_in_the_order_of_their_names_and_a_broken_one_is_left_out(router, monkeypatch, capsys):
+    registered = []
+
+    def missing():
+        raise ImportError("No module named 'gone'")
+
+    def gives_up(ctx):
+        sys.exit("no settings")
+    sink = lambda event, fields: None
+    installed(router, monkeypatch,
+              Installed("z", lambda ctx: (registered.append(ctx), ctx.add_event_sink(sink))),
+              Installed("b", gives_up), Installed("a", load=missing),
+              Installed("m", lambda ctx: registered.append("m")))
+    router.load_addons()
+    assert router.LOADED.wait(10)
+    assert registered[0] == "m" and router.SINKS == [sink]
+    ctx = registered[1]
+    assert set(vars(ctx)) == {"add_event_sink", "containers", "session_get", "state_dir"}
+    assert ctx.state_dir == router.STATE and ctx.containers() == []
+    err = capsys.readouterr().err
+    assert "add-on a did not load" in err and "gone" in err and "add-on b did not load" in err
+
+
+def test_add_ons_can_be_turned_off(router, monkeypatch):
+    monkeypatch.setenv("OMICSBASE_ADDONS_DISABLED", "1")
+    monkeypatch.setattr(router, "entry_points", lambda group: pytest.fail("they are off"))
+    router.load_addons()
+    assert router.LOADED.is_set() and router.SINKS == []
+
+
+def test_a_python_that_cannot_list_add_ons_serves_without_them(router, check, monkeypatch, capsys):
+    def old():  # entry_points takes no group before Python 3.10
+        return {}
+    monkeypatch.setattr(router, "entry_points", old)
+    router.load_addons()
+    assert router.LOADED.wait(10) and "could not be listed" in capsys.readouterr().err
+    job, port, cookie = one_route(router)
+    assert check(f"/r/{job}/api/x", cookie) == (200, port, None) and router.QUEUES == {}
+
+
+def test_browsers_do_not_wait_for_an_add_on_that_loads_and_it_misses_nothing(router, check, monkeypatch):
+    ready, got = threading.Event(), []
+
+    def slow(ctx):
+        ready.wait(30)
+        ctx.add_event_sink(lambda event, fields: got.append(fields["path"]))
+    installed(router, monkeypatch, Installed("slow", slow))
+    router.load_addons()
+    job, port, cookie = one_route(router)
+    try:
+        for path in ("/api/a", "/api/b"):
+            assert check(f"/r/{job}{path}", cookie) == (200, port, None)
+        assert got == []
+    finally:
+        ready.set()
+    wait_for(lambda: not router.QUEUES)
+    assert got == ["/api/a", "/api/b"]
+
+
+def test_an_add_on_reads_a_container_session_with_its_key_and_up_to_a_size(router, no_forward, gateway):
+    port, seen = gateway
+    job, _ = container(router)
+    on_port(router, job, port)
+    router.LAST_SEEN.clear()
+    body = b'{"files": [], "rendered_at": 1}'
+    assert router.session_get(job, "/api/conversations/search?limit=100", len(body)) == (200, body)
+    with pytest.raises(ValueError, match="larger"):
+        router.session_get(job, "/api/conversations/search", len(body) - 1)
+    key = router._load(router.ROUTES, {})[job]["session_key"]
+    assert [(r["method"], r["path"], r["key"]) for r in seen] == [
+        ("GET", "/api/conversations/search?limit=100", key), ("GET", "/api/conversations/search", key)]
+    assert router.LAST_SEEN == {}  # the session still goes idle
+    at_csc = router.create_route(USER, 1, {"report": SECOND})["route"]
+    on_port(router, at_csc, port)
+    assert router.session_get(at_csc, "/", 10) is None and router.session_get("0123456789abcdef", "/", 10) is None
+    assert len(seen) == 2
+
+
+@pytest.mark.parametrize("sent, then", [
+    (b"HTTP/1.1 200 OK\r\nX-", b"a"),  # slow in its headers, then in its body
+    (b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n", b"a"),
+    (b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n", b"a"),
+    (b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", b"1\r\na\r\n"),
+    (b"", b""),  # never a word
+    (b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n[1, 2", None),  # closes half-way
+    (b"nonsense\r\n", None),
+])
+def test_a_session_that_does_not_answer_whole_and_in_time_is_given_up(router, no_forward, sent, then):
+    over = threading.Event()
+
+    def session(server):
+        conn, _ = server.accept()
+        with conn:
+            try:
+                conn.recv(1 << 16)
+                conn.sendall(sent)
+                while then is not None and not over.wait(0.05):
+                    conn.sendall(then)
+            except OSError:
+                pass
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=session, args=(server,), daemon=True).start()
+        job, _ = container(router)
+        on_port(router, job, server.getsockname()[1])
+        started = time.monotonic()
+        try:
+            with pytest.raises(OSError):
+                router.session_get(job, "/api/x", 1 << 20, seconds=0.5)
+            assert time.monotonic() - started < 5
+        finally:
+            over.set()
+
+
+# On omicsbase.utu.fi the router is one copied file, run by the server's own Python.
+PYTHONS = [sys.executable, *sorted(glob.glob(f"{os.environ.get('RUNNER_TOOL_CACHE', '/nowhere')}/Python/3.1?.*/x64/bin/python3"))]
+
+
+@pytest.mark.parametrize("python", PYTHONS)
+def test_the_router_serves_as_one_file_without_any_package(tmp_path, python):
+    import http.client
+    shutil.copy(ROUTER, tmp_path / "copied.py")
+    env = {"ROIHU_ROUTER_STATE": str(tmp_path), "ROIHU_ROUTER_HOST": "127.0.0.1", "ROIHU_ROUTER_ADMIN_HOST": "127.0.0.1"}
+
+    def ask(port, method, path, body=None, **headers):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.request(method, path, body and json.dumps(body), headers)
+        res = conn.getresponse()
+        return res.status, dict(res.getheaders()), res.read()
+
+    def listening():
+        assert served.poll() is None, served.communicate()
+        try:
+            return ask(18095, "GET", "/check")[0] == 401
+        except OSError:
+            return False
+    # -I and -S: no folder of packages on its path, only the standard library.
+    served = subprocess.Popen([python, "-I", "-S", str(tmp_path / "copied.py"), "serve"], env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        wait_for(listening, 30)
+        secret = {"Authorization": f"Bearer {(tmp_path / 'admin-secret').read_text()}"}
+        status, _, route = ask(18096, "POST", "/routes", {"user": "u1", "hours": 1, "meta": {"report": RA}}, **secret)
+        job = json.loads(route)["route"]
+        link = json.loads(ask(18096, "POST", f"/routes/{job}/link", {"user": "u1"}, **secret)[2])["url"]
+        cookie = ask(18095, "GET", "/roihu/open?" + link.split("?")[1])[1]["Set-Cookie"].split(";")[0]
+        status, headers, _ = ask(18095, "GET", "/check", Cookie=cookie, **{"X-Forwarded-Uri": f"/r/{job}/api/x",
+                                                                          "X-Forwarded-Method": "POST"})
+        assert status == 200 and headers["X-Session-API-Key"] == json.loads(route)["session_key"]
+        assert ask(18096, "DELETE", f"/routes/{job}?user=u1", **secret)[0] == 204
+    finally:
+        served.terminate()
+        out, err = served.communicate(timeout=10)
+    assert (out, err) == ("", "")

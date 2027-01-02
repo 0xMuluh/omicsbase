@@ -14,9 +14,9 @@
 # tab reaching its own container), that nothing answers without a route (a launch ticket
 # included) or to another site's page, that a page the agent wrote opens sandboxed, the caps,
 # a stop that leaves the other tabs working and a restart, "Use my own computer", a stopped
-# launcher, the idle stop, and a sealed session with an install's model proxy. Start times go to
-# the job summary, and memory at rest too when MEASURE_MEMORY is set (reports-image.yml, run by
-# hand).
+# launcher, the idle stop, with an add-on in the router that writes down what it is told from
+# there on, and a sealed session with an install's model proxy. Start times go to the job summary,
+# and memory at rest too when MEASURE_MEMORY is set (reports-image.yml, run by hand).
 set -uo pipefail
 image=$1 machine_image=$2
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -353,11 +353,44 @@ no_sessions() {
 compose stop reports-launcher >/dev/null 2>&1
 check "launcher: when it stops, every session ends with its network" no_sessions
 
-# The idle stop: the launcher again, with one idle minute, and a session nobody uses.
+# An add-on for the router (the docstring of roihu_router.py), installed as a package is: it
+# writes down each event, and whether a session that is about to end still answers it.
+mkdir -p addon/probe-1.dist-info
+printf 'Metadata-Version: 2.1\nName: probe\nVersion: 1\n' > addon/probe-1.dist-info/METADATA
+printf '[omicsbase.reports-link]\nprobe = probe\n' > addon/probe-1.dist-info/entry_points.txt
+cat > addon/probe.py <<'EOF'
+import json
+
+
+def register(ctx):
+    def write(event, fields):
+        if event == "session.ending":
+            fields["answers"] = ctx.session_get(fields["route"], "/api/conversations/count", 1000)[0]
+        with open(ctx.state_dir / "events.jsonl", "a") as f:
+            f.write(json.dumps({"event": event, **fields}) + "\n")
+    ctx.add_event_sink(write)
+EOF
+cat > docker-compose.override.yml <<EOF
+services:
+  reports-link:
+    environment:
+      PYTHONPATH: /addon
+    volumes:
+      - ./addon:/addon:ro
+EOF
+told() { jq -c "select(.route == \"$1\" and (.event == \"request\") == $2) | $3" data/reports-link/events.jsonl | tr -d '\n'; }
+
+# The idle stop: the launcher again, with one idle minute, a session whose container ends by
+# itself, and one nobody uses after its first page.
 echo OMICSBASE_REPORTS_IDLE_MINUTES=1 >> .env
-compose up -d reports-launcher >/dev/null 2>&1
+compose up -d reports-link reports-launcher >/dev/null 2>&1
 launcher_ready
+read -r rA2 hA2 _ < <(start $A $A2) || die "A2 did not start a third time"
+docker kill "$hA2" >/dev/null
 read -r rA1 hA1 _ < <(start $A $A1) || die "A1 did not start again"
+tA1=$(cookie "$(admin "/routes/$rA1/link" -X POST -d "{\"user\":\"$A\"}" | jq -r .url)")
+check "add-on: with it in the router, A1's agent answers through the gate" \
+  'curl -fsS -H "Cookie: __Host-roihu_route_$rA1=$tA1" "http://localhost:3001/r/$rA1/api/conversations/count?token=in-the-query" | grep -qx "[0-9][0-9]*"'
 gone=false
 for _ in $(seq 48); do
   no_sessions && gone=true && break
@@ -365,12 +398,19 @@ for _ in $(seq 48); do
 done
 check "launcher: idle sessions stop, with their networks and routes" \
   '[ "$gone" = true ] && [ "$(admin /containers | jq ".routes | length")" = 0 ]'
+ends='[.event, .reason, .answers]'
+check "add-on: it hears of an idle stop while the session still answers, and then of its end" \
+  '[ "$(told $rA1 false "$ends")" = "[\"session.created\",null,null][\"session.ending\",\"idle\",200][\"session.ended\",\"idle\",null]" ]'
+check "add-on: it hears of a container that ended by itself" \
+  '[ "$(told $rA2 false "$ends")" = "[\"session.created\",null,null][\"session.ended\",\"ended\",null]" ]'
+check "add-on: it hears of the browser's request, without the query or a token" \
+  '[ "$(told $rA1 true "[.method, .path, .file, .user, .report]")" = "[\"GET\",\"/api/conversations/count\",null,\"$A\",\"$A1\"]" ] &&
+   [ -n "$tA1" ] && ! grep -qF -e in-the-query -e "$tA1" data/reports-link/events.jsonl'
 check "own computer: the linked machine stays" '[ "$(admin "/routes/$rC?user=$C" | jq -r .connected)" = true ]'
 
 # Sealed sessions: no way out but the named service, here a stand-in for an install's model
 # proxy that answers one file.
-cat > docker-compose.override.yml <<EOF
-services:
+cat >> docker-compose.override.yml <<EOF
   models:
     image: ghcr.io/0xmuluh/omicsbase-reports:sessions-test
     entrypoint: [sh, -c, "mkdir -p /tmp/w/anthropic/v1 && echo lent > /tmp/w/anthropic/v1/models && cd /tmp/w && exec python3 -m http.server 8900"]
@@ -410,6 +450,8 @@ docker kill sessions-models-1 >/dev/null
 launcher "/sessions/$rA1?user=$A" -X DELETE >/dev/null
 check "sealed: a service that was down while the session ended starts again" \
   '! docker network inspect "$hA1" && docker start sessions-models-1'
+check "add-on: it hears of a stop by the user" \
+  '[ "$(told $rA1 false "$ends")" = "[\"session.created\",null,null][\"session.ending\",\"stopped\",200][\"session.ended\",\"stopped\",null]" ]'
 read -r rA1 hA1 _ < <(start $A $A1) || die "the sealed A1 did not start again"
 compose down >/dev/null 2>&1
 check "sealed: docker compose down ends the session and leaves no network" no_sessions

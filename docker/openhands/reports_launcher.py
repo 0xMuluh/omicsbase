@@ -57,6 +57,7 @@ import socket
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -368,7 +369,7 @@ def start(template, user, report):
             _new_home(home)
         _create(template, router_info, name, route, user, report, folder, home)
     except Exception:
-        _remove(name, route["route"], user)
+        _remove(name, route["route"], user, "failed")
         raise
     finally:
         with LOCK:
@@ -424,9 +425,19 @@ def _create(template, router_info, name, route, user, report, folder, home):
     docker("POST", f"/containers/{name}/start")
 
 
-def _remove(name, route, user):
+def _announce(route, reason):
+    """Tell the router that a session which still runs is about to be removed. Its add-ons may
+    take a moment over that (roihu_router.py), so never under the lock."""
+    try:
+        router("POST", f"/containers/{route}/ending", {"reason": reason})
+    except Exception as e:  # the session ends all the same
+        log(f"route {route}: the router was not told of its end: {e!r}")
+
+
+def _remove(name, route, user, reason=None):
     """Container, network and route of a session, whichever of them exists. Only names this
-    service makes reach Docker, whatever the router's record says."""
+    service makes reach Docker, whatever the router's record says. The reason (roihu_router.py)
+    goes with the route."""
     if SESSION_NAME.match(str(name)):
         docker("DELETE", f"/containers/{name}?force=1", ok=(204, 404))
         # The router and OMICSBASE_SESSION_SERVICES, stopped ones too: Docker does not start a
@@ -438,7 +449,7 @@ def _remove(name, route, user):
     else:
         log(f"not a session's name, left alone: {name!r}")
     if route:
-        router("DELETE", f"/routes/{route}?user={quote(str(user))}")
+        router("DELETE", f"/routes/{route}?user={quote(str(user))}&reason={reason}")
 
 
 def stop(route, user):
@@ -446,7 +457,8 @@ def stop(route, user):
     mine = [r for r in (data or {}).get("routes", []) if r["route"] == route and r["meta"].get("kind") == "container"]
     if status != 200 or not mine:
         raise Refused(404, "no such session")
-    _remove(mine[0]["meta"].get("host"), route, user)
+    _announce(route, "stopped")
+    _remove(mine[0]["meta"].get("host"), route, user, "stopped")
     log(f"stopped {mine[0]['meta'].get('host')} of user {user}")
 
 
@@ -454,11 +466,21 @@ def tidy(template):
     """Stop idle sessions, remove what is left of ended ones, and keep the router on each
     session's network, listening at its current address. Sessions being started are left
     alone: their route exists before their container."""
-    with LOCK:
-        _tidy(template)
+    to_stop = []
+    try:
+        with LOCK:
+            _tidy(template, to_stop)
+    finally:  # also when something else in the round failed
+        if to_stop:
+            with ThreadPoolExecutor(len(to_stop)) as pool:
+                list(pool.map(lambda session: _announce(session[1], session[3]), to_stop))
+            with LOCK:
+                for session in to_stop:
+                    _remove(*session)
 
 
-def _tidy(template):
+def _tidy(template, to_stop):
+    """The round under the lock. Running sessions to stop go into `to_stop`, as _remove takes them."""
     status, data = router("GET", "/containers")
     if status != 200:
         return
@@ -474,14 +496,14 @@ def _tidy(template):
         c = containers.get(r["host"])
         if c is None or c["State"] != "running":
             log(f"{r['host']} has ended; its route is removed")
-            _remove(r["host"], route, r["user"])
+            _remove(r["host"], route, r["user"], "ended")
         elif r["host"] in unsealed:  # from before OMICSBASE_SESSION_INTERNAL was set
             log(f"{r['host']} has a way out of its network; stopped")
-            _remove(r["host"], route, r["user"])
+            to_stop.append((r["host"], route, r["user"], "unsealed"))
         elif r["idle"] > IDLE_SECONDS and r["running"] == 0:
             # Only an agent that says it works on nothing; one that does not answer is kept.
             log(f"{r['host']} was idle for {r['idle'] // 60} minutes; stopped")
-            _remove(r["host"], route, r["user"])
+            to_stop.append((r["host"], route, r["user"], "idle"))
         else:
             if r["host"] not in joined:  # the router was recreated
                 docker("POST", f"/networks/{r['host']}/connect", {"Container": router_info["Id"]}, ok=(200, 403))
