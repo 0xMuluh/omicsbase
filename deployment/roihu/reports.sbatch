@@ -95,6 +95,10 @@ export APPTAINERENV_XDG_CONFIG_HOME=/home/openhands/.config
 export APPTAINERENV_AGENT_CANVAS_DISABLE_TELEMETRY=1
 export APPTAINERENV_VITE_DO_NOT_TRACK=1
 export APPTAINERENV_DO_NOT_TRACK=1
+# Bun programs (OpenCode) decide how much garbage to let pile up from the machine's memory, and
+# see the whole node's, not the job's share: OpenCode grew to 30 GB while a model was thinking,
+# and the job was killed. Told 2 GB, it stays near 1.5 GB. This does not cap its memory.
+export APPTAINERENV_BUN_JSC_forceRAMSize=$((2 * 1024 * 1024 * 1024))
 # Upstream's entrypoint passes only OH_SESSION_API_KEYS_0 to the agent server.
 export APPTAINERENV_OH_SESSION_API_KEYS_0=$SESSION_KEY
 
