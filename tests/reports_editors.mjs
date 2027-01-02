@@ -59,7 +59,7 @@ async function open(title, prepare = () => {}) {
   const page = await context.newPage();
   page.on('console', (message) => /web worker/i.test(message.text()) && complaints.push(message.text()));
   await prepare(page);
-  await page.goto(`${base}/api/omicsbase/editor/${report}`);
+  await page.goto(`${base}/api/omicsbase/editor/${report}`, { waitUntil: 'domcontentloaded' });
   await page.locator('#breadcrumb', { hasText: 'index.qmd' }).waitFor();
   return { page, close: () => page.screenshot({ path: `reports-editors/${title}.png` }).then(() => page.close()) };
 }
@@ -139,6 +139,7 @@ const steps = {
 };
 
 let browser;
+let failed = 0;
 try {
   await ready();
   docker('exec', name, 'mkdir', '-p', `/projects/${report}`);
@@ -157,14 +158,17 @@ try {
     return route.abort();
   });
   for (const [step, run] of Object.entries(steps)) {
-    await run();
-    console.log(`ok    ${step}`);
+    try {
+      await run();
+      console.log(`ok    ${step}`);
+    } catch (error) {
+      failed++;
+      console.log(`FAIL  ${step}: ${error.stack}`);
+    }
   }
-} catch (error) {
-  console.log(execFileSync('sh', ['-c', `docker logs --tail 60 ${name} 2>&1`], { encoding: 'utf8' }));
-  console.log('Other sites asked:', outside);
-  throw error;
 } finally {
   await browser?.close();
+  if (failed || !browser) execFileSync('docker', ['logs', '--tail', '60', name], { stdio: 'inherit' });
   docker('rm', '-f', name);
 }
+process.exit(failed ? 1 : 0);
