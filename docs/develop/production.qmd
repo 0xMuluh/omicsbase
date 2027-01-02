@@ -203,6 +203,18 @@ sudo systemctl reload caddy
 
 The router and the relay run as systemd services on the VM. The router keeps its routes, relay credentials and secrets in `/srv/omicsbase/roihu-relay`.
 
+The router listens on the Docker network's address, which exists only once Docker runs. Its unit must therefore start after Docker and keep retrying, or Reports stay down after a server restart. `/etc/systemd/system/roihu-router.service.d/10-after-docker.conf`:
+
+```ini
+[Unit]
+Wants=docker.service
+After=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+RestartSec=5
+```
+
 ### Update the router {#roihu-router}
 
 The router and the Reports host block of the Caddyfile belong to the same commit. Update Caddy first and the router at once after:
@@ -248,7 +260,7 @@ The automation service keeps its automations and their run history in an SQLite 
 | OpenHands version in the tag | `openhands-automation` | Database revision |
 | --- | --- | --- |
 | v1.57.0 | 2.1.0 | 052 |
-| v1.60.0 | 2.4.0 | 054 |
+| v1.60.0, v1.60.1 | 2.4.0 | 054 |
 
 Revision 053 adds the column `all_hands_mode` to `automations`. Revision 054 adds the table `factory_page_card_options` and moves the card options there from `factory_pages`. No automation or run is removed.
 
