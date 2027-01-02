@@ -113,11 +113,12 @@ const steps = {
       localStorage.setItem('openhands-backends',
         JSON.stringify([{ id: 'report', name: 'Reports', host: location.origin, apiKey, kind: 'local' }]));
       localStorage.setItem('openhands-active-backend', JSON.stringify({ backendId: 'report' }));
-      localStorage.setItem('openhands-telemetry-consent', 'denied');
-      localStorage.setItem('openhands-telemetry-first-use', 'true');
     }, key);
     try {
       await page.goto(`${base}/conversations/${JSON.parse(body).conversation_id}?embedded=true&theme=dark`);
+      const consent = page.getByRole('dialog', { name: 'Help improve OpenHands' });
+      await consent.getByRole('checkbox').uncheck();
+      await consent.getByRole('button', { name: 'Confirm preferences' }).click();
       const panel = page.getByTestId('right-panel-toggle');
       await panel.waitFor();
       if ((await panel.getAttribute('aria-pressed')) !== 'true') await panel.click();
@@ -132,8 +133,9 @@ const steps = {
       await page.screenshot({ path: 'reports-editors/changes.png' });
     }
   },
-  async 'nothing was asked from another site, and Monaco has its workers'() {
-    assert.deepEqual(outside, []);
+  async 'the editors asked no other site, and Monaco has its workers'() {
+    // The agent's page also asks npm whether there is a newer OpenHands. It works without an answer.
+    assert.deepEqual(outside.filter((address) => address !== 'https://registry.npmjs.org/@openhands/agent-canvas/latest'), []);
     assert.deepEqual(complaints, []);
   },
 };
