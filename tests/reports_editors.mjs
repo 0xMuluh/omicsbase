@@ -3,10 +3,11 @@
 //   node tests/reports_editors.mjs <Reports image>
 //
 // Starts one session from the image as reports_launcher.py does, with a report that has a
-// committed and a changed file. The file editor must open, keep what is typed before Monaco has
-// loaded, and save; without Monaco its plain text box must do the same; and the agent's page must
-// show the changes of a file. Run by reports-image.yml; needs Docker and the npm package
-// playwright. Screenshots go to reports-editors/.
+// committed and a changed file. The file editor must open and save, and typing must go on
+// undisturbed while Monaco loads or a save is under way; without Monaco its plain text box must
+// open and save, and leave a table as it is; and the agent's page must show the changes of a file.
+// Run by reports-image.yml; needs Docker and the npm package playwright. Screenshots go to
+// reports-editors/.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -17,6 +18,7 @@ const [image] = process.argv.slice(2);
 const name = 'reports-editors';
 const report = 'a1a1a1a1a1a1a1a1a1a1a1a1';
 const key = randomBytes(24).toString('hex');
+const table = 'sample,group\nS1,control';
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
 const inside = (script) => docker('exec', '-w', `/projects/${report}`, name, 'bash', '-c', script);
 
@@ -64,6 +66,17 @@ async function open(title, prepare = () => {}) {
   return { page, close: () => page.screenshot({ path: `reports-editors/${title}.png` }).then(() => page.close()) };
 }
 
+/** The file editor with Monaco under way until `release` is called. */
+async function openSlow(title) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const opened = await open(title, (page) =>
+    page.route('**/monaco/vs/editor/editor.main.js', (route) => held.then(() => route.fallback())));
+  return { ...opened, release };
+}
+
+const inMonaco = (page, text) => page.locator('#monaco-root .view-lines', { hasText: text });
+
 async function save(page, text) {
   await page.locator('#save-status.badge-unsaved').waitFor();
   await page.keyboard.press('Control+s');
@@ -74,21 +87,46 @@ async function save(page, text) {
 const steps = {
   async 'the file editor opens and saves'() {
     const { page, close } = await open('editor');
-    await page.locator('#monaco-root .view-lines', { hasText: 'changed' }).click();
+    await inMonaco(page, 'changed').click();
     await page.keyboard.press('Control+End');
     await page.keyboard.type('typed in Monaco');
     await save(page, 'typed in Monaco');
     await close();
   },
-  async 'what is typed while Monaco loads stays'() {
-    let release;
-    const held = new Promise((resolve) => { release = resolve; });
-    const { page, close } = await open('editor-slow', (page) =>
-      page.route('**/monaco/vs/editor/editor.main.js', (route) => held.then(() => route.fallback())));
-    await page.locator('#fallback-textarea').fill('typed early');
+  async 'typing while Monaco loads goes on at the same place'() {
+    const { page, close, release } = await openSlow('editor-slow');
+    await page.locator('#fallback-textarea').fill(`${'above\n'.repeat(80)}the end`);
+    await page.keyboard.press('Home');
+    await page.keyboard.type('typed early ');
     release();
-    await page.locator('#monaco-root .view-lines', { hasText: 'typed early' }).waitFor();
-    await save(page, 'typed early');
+    await inMonaco(page, 'typed early').waitFor(); // Monaco draws only the lines in view
+    await page.keyboard.type('and late, ');
+    await save(page, 'above\ntyped early and late, the end');
+    await close();
+  },
+  async 'Monaco does not take the focus from the search'() {
+    const { page, close, release } = await openSlow('editor-search');
+    await page.locator('#tree-search').pressSequentially('meth');
+    release();
+    await page.locator('#monaco-root').waitFor();
+    await page.keyboard.type('ods');
+    assert.equal(await page.locator('#tree-search').inputValue(), 'methods');
+    await close();
+  },
+  async 'what is typed during a save stays'() {
+    const { page, close, release } = await openSlow('editor-save');
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await page.route(/\/file\?path=/, (route) => held.then(() => route.fallback()));
+    await page.locator('#fallback-textarea').fill('typed before');
+    await page.keyboard.press('Control+s');
+    await page.locator('#save-status.badge-saving').waitFor();
+    await page.keyboard.type(' and during the save');
+    answer();
+    await page.locator('#save-status.badge-unsaved').waitFor();
+    release();
+    await inMonaco(page, 'typed before and during the save').waitFor();
+    await save(page, 'typed before and during the save');
     await close();
   },
   async 'without Monaco the text box opens and saves'() {
@@ -98,6 +136,12 @@ const steps = {
       await page.waitForLoadState('networkidle');
       await page.locator('#fallback-textarea').fill(`typed without ${file}`);
       await save(page, `typed without ${file}`);
+      await page.locator('.tree-name', { hasText: 'data.csv' }).click();
+      await page.locator('#table-content', { hasText: 'control' }).waitFor();
+      const saved = page.waitForResponse((answer) => answer.request().method() === 'POST');
+      await page.locator('#save-btn').click();
+      assert.equal((await saved).status(), 200);
+      assert.equal(inside('cat data.csv'), table);
       await close();
     }
   },
@@ -145,7 +189,7 @@ let failed = 0;
 try {
   await ready();
   docker('exec', name, 'mkdir', '-p', `/projects/${report}`);
-  inside(`git init -q . && echo committed > index.qmd && echo before > methods.qmd && git add . &&
+  inside(`git init -q . && echo committed > index.qmd && echo before > methods.qmd && echo '${table}' > data.csv && git add . &&
     git -c user.name=Test -c user.email=test@example.org commit -qm first &&
     echo changed >> index.qmd && echo after > methods.qmd`);
   browser = await chromium.launch();
